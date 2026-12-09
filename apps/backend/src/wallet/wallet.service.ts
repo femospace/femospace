@@ -151,7 +151,7 @@ export class WalletService {
         wallet.availableBalance -= amount;
         await wallet.save();
 
-        await this.recordTransaction(userId, 'ai-credit', amount, 'femo-wallet', toolName, `AI Usage: ${toolName}`);
+        await this.recordTransaction(userId, 'purchase', amount, 'femo-wallet', toolName, `AI Usage: ${toolName}`, { category: 'ai-credit', toolName });
     }
 
     async getTransactions(userId: string): Promise<Transaction[]> {
