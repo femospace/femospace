@@ -133,6 +133,29 @@ export class AuthController {
         return { access_token: tokens.access_token };
     }
 
+    @Post('forgot-password/request')
+    @HttpCode(HttpStatus.OK)
+    async requestPasswordReset(@Body('identifier') identifier: string) {
+        await this.authService.requestPasswordReset(identifier);
+        return { message: 'If a verified account matches, a reset code has been sent to its email.' };
+    }
+
+    @Post('forgot-password/verify')
+    @HttpCode(HttpStatus.OK)
+    async verifyPasswordReset(@Body('identifier') identifier: string, @Body('code') code: string) {
+        return this.authService.verifyPasswordResetCode(identifier, code);
+    }
+
+    @Post('forgot-password/reset')
+    @HttpCode(HttpStatus.OK)
+    async resetPassword(
+        @Body('identifier') identifier: string,
+        @Body('code') code: string,
+        @Body('newPassword') newPassword: string,
+    ) {
+        return this.authService.resetPassword(identifier, code, newPassword);
+    }
+
     @Post('forgot-password')
     @HttpCode(HttpStatus.OK)
     async forgotPassword(@Body('email') email: string) {
