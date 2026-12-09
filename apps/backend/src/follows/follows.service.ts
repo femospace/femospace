@@ -30,7 +30,6 @@ export class FollowsService {
       followerId: new Types.ObjectId(followerId),
       followingId: new Types.ObjectId(followingId),
     });
-
     return result.deletedCount > 0;
   }
 
@@ -39,31 +38,31 @@ export class FollowsService {
       followerId: new Types.ObjectId(followerId),
       followingId: new Types.ObjectId(followingId),
     });
-
     return !!follow;
   }
 
   async getFollowStats(userId: string) {
-    // Resolve the canonical MongoDB user ID. Accept Mongo ID, Femo ID, or username
-    // so profile pages using different serialized user shapes still get real counts.
     const rawId = String(userId || '').trim();
     let canonicalId: string | null = null;
 
     if (Types.ObjectId.isValid(rawId) && String(new Types.ObjectId(rawId)) === rawId.toLowerCase()) {
       canonicalId = rawId;
-    } else if (/^\d+$/.test(rawId)) {
+    } else if (/^\\d+$/.test(rawId)) {
       const numericId = Number(rawId);
-      const user = await this.userModel.findOne({ $or: [{ femoId: numericId }, { femoId: rawId as any }] }).select('_id').exec();
+      const user = await this.userModel.findOne({
+        $or: [{ femoId: numericId }, { femoId: rawId as any }],
+      }).select('_id').exec();
       canonicalId = user?._id?.toString() || null;
     } else {
       const username = rawId.replace(/^@/, '').toLowerCase();
-      const user = await this.userModel.findOne({ username }).select('_id').exec();
+      // New and legacy accounts may store usernames with or without the @ prefix.
+      const user = await this.userModel.findOne({
+        $or: [{ username }, { username: `@${username}` }],
+      }).select('_id').exec();
       canonicalId = user?._id?.toString() || null;
     }
 
-    if (!canonicalId) {
-      return { followersCount: 0, followingCount: 0 };
-    }
+    if (!canonicalId) return { followersCount: 0, followingCount: 0 };
 
     const objectId = new Types.ObjectId(canonicalId);
     const [followersCount, followingCount] = await Promise.all([
@@ -75,20 +74,12 @@ export class FollowsService {
   }
 
   async getFollowers(userId: string, limit: number = 50, skip: number = 0) {
-    return this.followsModel
-      .find({ followingId: new Types.ObjectId(userId) })
-      .populate('followerId', 'username avatarUrl')
-      .limit(limit)
-      .skip(skip)
-      .sort({ createdAt: -1 });
+    return this.followsModel.find({ followingId: new Types.ObjectId(userId) })
+      .populate('followerId', 'username avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });
   }
 
   async getFollowing(userId: string, limit: number = 50, skip: number = 0) {
-    return this.followsModel
-      .find({ followerId: new Types.ObjectId(userId) })
-      .populate('followingId', 'username avatarUrl')
-      .limit(limit)
-      .skip(skip)
-      .sort({ createdAt: -1 });
+    return this.followsModel.find({ followerId: new Types.ObjectId(userId) })
+      .populate('followingId', 'username avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });
   }
 }
