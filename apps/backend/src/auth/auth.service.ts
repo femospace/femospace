@@ -2,6 +2,8 @@ import { Injectable, ForbiddenException, BadRequestException } from '@nestjs/com
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
+import { createHash, randomInt } from 'crypto';
+import { PasswordValidator } from '../common/utils/password-validator';
 import { UsersService } from '../users/users.service';
 import { SecurityService } from '../security/security.service';
 import { AuditService } from '../audit/audit.service';
@@ -206,11 +208,100 @@ export class AuthService {
         };
     }
 
+    private async findPasswordResetUser(identifier: string) {
+        const value = String(identifier || '').trim().toLowerCase();
+        if (!value) return null;
+        if (/^\\d+$/.test(value)) return this.usersService.findByIdentifier({ femoId: Number(value) });
+        if (value.endsWith('@femo.com')) return this.usersService.findByIdentifier({ femoMail: value });
+        return this.usersService.findByEmail(value);
+    }
+
     async forgotPassword(email: string) {
-        const user = await this.usersService.findByEmail(email);
-        if (!user) return;
-        // In a real app, you would generate a token and send an email
-        console.log(`Password reset requested for ${email}`);
+        return this.requestPasswordReset(email);
+    }
+
+    async requestPasswordReset(identifier: string) {
+        const user = await this.findPasswordResetUser(identifier);
+        // Always return the same response to avoid account enumeration.
+        if (!user || !user.isEmailVerified) return { success: true };
+        if (user.passwordResetLastSentAt && Date.now() - new Date(user.passwordResetLastSentAt).getTime() < 60_000) {
+            return { success: true };
+        }
+
+        const apiKey = this.configService.get<string>('RESEND_API_KEY');
+        const from = this.configService.get<string>('RESEND_FROM_EMAIL');
+        if (!apiKey || !from) throw new BadRequestException('Email service is not configured');
+        const code = randomInt(100000, 1000000).toString();
+        const response = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                from,
+                to: [user.email],
+                subject: 'Reset your FemoSpace password',
+                html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#202124"><h2>Password reset</h2><p>Use this one-time code to reset your FemoSpace password:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f3f4f6;border-radius:10px;text-align:center">${code}</div><p>This code expires in 10 minutes. If you did not request this, ignore this email.</p></div>`,
+            }),
+        });
+        if (!response.ok) {
+            const detail = await response.text();
+            throw new BadRequestException(`Could not send password reset email: ${response.status} ${detail.slice(0, 180)}`);
+        }
+
+        await this.usersService.update(user._id.toString(), {
+            passwordResetCodeHash: createHash('sha256').update(code).digest('hex'),
+            passwordResetExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
+            passwordResetAttempts: 0,
+            passwordResetVerifiedAt: null,
+            passwordResetLastSentAt: new Date(),
+        } as any);
+        return { success: true };
+    }
+
+    async verifyPasswordResetCode(identifier: string, code: string) {
+        const user = await this.findPasswordResetUser(identifier);
+        if (!user || !user.passwordResetCodeHash || !user.passwordResetExpiresAt) {
+            throw new BadRequestException('Invalid or expired verification code');
+        }
+        if (new Date(user.passwordResetExpiresAt).getTime() <= Date.now()) {
+            throw new BadRequestException('Verification code expired. Request a new one.');
+        }
+        if ((user.passwordResetAttempts || 0) >= 5) {
+            throw new BadRequestException('Too many attempts. Request a new code.');
+        }
+        if (!/^\\d{6}$/.test(String(code || '')) ||
+            createHash('sha256').update(String(code)).digest('hex') !== user.passwordResetCodeHash) {
+            await this.usersService.update(user._id.toString(), {
+                passwordResetAttempts: (user.passwordResetAttempts || 0) + 1,
+            } as any);
+            throw new BadRequestException('Invalid verification code');
+        }
+        await this.usersService.update(user._id.toString(), { passwordResetVerifiedAt: new Date() } as any);
+        return { success: true, message: 'Code verified' };
+    }
+
+    async resetPassword(identifier: string, code: string, newPassword: string) {
+        const user = await this.findPasswordResetUser(identifier);
+        if (!user || !user.passwordResetCodeHash || !user.passwordResetExpiresAt ||
+            !user.passwordResetVerifiedAt ||
+            Date.now() - new Date(user.passwordResetVerifiedAt).getTime() > 10 * 60 * 1000 ||
+            new Date(user.passwordResetExpiresAt).getTime() <= Date.now() ||
+            createHash('sha256').update(String(code || '')).digest('hex') !== user.passwordResetCodeHash) {
+            throw new BadRequestException('Password reset authorization expired. Request a new code.');
+        }
+        if (!PasswordValidator.isValid(newPassword)) {
+            throw new BadRequestException(PasswordValidator.getValidationMessage());
+        }
+        const passwordHash = await argon2.hash(newPassword);
+        await this.usersService.update(user._id.toString(), {
+            passwordHash,
+            security: { ...user.security, refreshTokenHash: null, passwordChangedAt: new Date() },
+            passwordResetCodeHash: null,
+            passwordResetExpiresAt: null,
+            passwordResetAttempts: 0,
+            passwordResetVerifiedAt: null,
+            passwordResetLastSentAt: null,
+        } as any);
+        return { success: true, message: 'Password reset successfully' };
     }
 
     /**
