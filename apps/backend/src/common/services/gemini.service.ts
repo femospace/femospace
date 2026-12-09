@@ -1,50 +1,51 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI, GenerativeModel } from '@google/generative-ai';
 
 @Injectable()
 export class GeminiService {
     private readonly logger = new Logger(GeminiService.name);
-    private genAI: GoogleGenerativeAI;
-    private model: GenerativeModel;
+    private readonly genAI?: GoogleGenerativeAI;
+    private readonly model?: GenerativeModel;
 
     constructor(private readonly configService: ConfigService) {
         const apiKey = this.configService.get<string>('GEMINI_API_KEY');
         if (apiKey) {
             this.genAI = new GoogleGenerativeAI(apiKey);
-            // Using gemini-1.5-flash for speed and cost-effectiveness in chat
-            this.model = this.genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-            this.logger.log('✨ Gemini AI initialized.');
+            this.model = this.genAI.getGenerativeModel({ model: 'gemini-4-hydrogen' });
+            this.logger.log('Gemini provider configured.');
         } else {
-            this.logger.warn('⚠️ Gemini API key missing!');
+            this.logger.warn('GEMINI_API_KEY is not configured.');
         }
     }
 
-    async generateResponse(prompt: string, history: { role: string; parts: { text: string }[] }[] = []) {
+    async generateResponse(
+        prompt: string,
+        history: { role: string; parts: { text: string }[] }[] = [],
+    ): Promise<string> {
+        if (!this.model) {
+            throw new ServiceUnavailableException('Gemini provider is not configured.');
+        }
+
         try {
             const chat = this.model.startChat({
-                history: history,
-                generationConfig: {
-                    maxOutputTokens: 1000,
-                },
+                history,
+                generationConfig: { maxOutputTokens: 1000 },
             });
-
             const result = await chat.sendMessage(prompt);
-            const response = await result.response;
-            return response.text();
+            return result.response.text();
         } catch (error) {
-            this.logger.error(`Gemini Error: ${error.message}`);
+            this.logger.error(`Gemini request failed: ${error instanceof Error ? error.message : 'unknown error'}`);
             throw error;
         }
     }
 
-    /**
-     * Specifically for video descriptions/tags/analysis
-     */
-    async analyzeContent(text: string, task: string) {
-        const model = this.genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-        const fullPrompt = `Task: ${task}\nContent: ${text}`;
-        const result = await model.generateContent(fullPrompt);
+    async analyzeContent(text: string, task: string): Promise<string> {
+        if (!this.genAI) {
+            throw new ServiceUnavailableException('Gemini provider is not configured.');
+        }
+        const model = this.genAI.getGenerativeModel({ model: 'gemini-4-hydrogen' });
+        const result = await model.generateContent(`Task: ${task}\nContent: ${text}`);
         return result.response.text();
     }
 }
