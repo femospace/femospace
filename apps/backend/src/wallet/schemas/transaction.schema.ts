@@ -10,7 +10,11 @@ export class Transaction extends Document {
     @Prop({ type: Types.ObjectId, ref: 'User', required: true })
     userId: Types.ObjectId;
 
-    @Prop({ required: true })
+    // Keep the runtime Mongoose enum in sync with TransactionType.
+    @Prop({
+        required: true,
+        enum: ['deposit', 'withdraw', 'purchase', 'escrow', 'release', 'refund', 'subscription', 'ai-credit'],
+    })
     type: TransactionType;
 
     @Prop({ required: true })
@@ -19,20 +23,23 @@ export class Transaction extends Document {
     @Prop({ required: true, default: 'USD' })
     currency: string;
 
-    @Prop({ required: true, default: 'pending' })
+    @Prop({ required: true, default: 'pending', enum: ['pending', 'completed', 'failed', 'cancelled', 'on-hold'] })
     status: TransactionStatus;
 
-    @Prop({ required: true })
+    @Prop({
+        required: true,
+        enum: ['paypal', 'binance', 'stripe', 'skrill', 'bank-transfer', 'femo-wallet', 'payoneer'],
+    })
     method: PaymentMethod;
 
     @Prop()
-    referenceId: string; // Internal or External IDs (Order ID, PP Trans ID, etc.)
+    referenceId: string;
 
     @Prop()
     description: string;
 
     @Prop({ type: Object })
-    metadata: any; // Additional data for specific methods or types
+    metadata: any;
 }
 
 export const TransactionSchema = SchemaFactory.createForClass(Transaction);
