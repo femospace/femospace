@@ -122,6 +122,21 @@ export class User {
     @Prop({ type: PhoneInfo })
     phone: PhoneInfo;
 
+    @Prop()
+    passwordResetCodeHash?: string;
+
+    @Prop()
+    passwordResetExpiresAt?: Date;
+
+    @Prop({ default: 0 })
+    passwordResetAttempts: number;
+
+    @Prop()
+    passwordResetVerifiedAt?: Date;
+
+    @Prop()
+    passwordResetLastSentAt?: Date;
+
     @Prop({ default: false })
     isEmailVerified: boolean;
 
