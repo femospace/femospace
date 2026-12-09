@@ -12,6 +12,7 @@ export class Transaction extends Document {
 
     // Keep the runtime Mongoose enum in sync with TransactionType.
     @Prop({
+        type: String,
         required: true,
         enum: ['deposit', 'withdraw', 'purchase', 'escrow', 'release', 'refund', 'subscription', 'ai-credit'],
     })
