@@ -44,13 +44,31 @@ export class FollowsService {
   }
 
   async getFollowStats(userId: string) {
-    const followersCount = await this.followsModel.countDocuments({
-      followingId: new Types.ObjectId(userId),
-    });
+    // Resolve the canonical MongoDB user ID. Accept Mongo ID, Femo ID, or username
+    // so profile pages using different serialized user shapes still get real counts.
+    const rawId = String(userId || '').trim();
+    let canonicalId: string | null = null;
 
-    const followingCount = await this.followsModel.countDocuments({
-      followerId: new Types.ObjectId(userId),
-    });
+    if (Types.ObjectId.isValid(rawId) && String(new Types.ObjectId(rawId)) === rawId.toLowerCase()) {
+      canonicalId = rawId;
+    } else if (/^\\d+$/.test(rawId)) {
+      const user = await this.userModel.findOne({ femoId: Number(rawId) }).select('_id').exec();
+      canonicalId = user?._id?.toString() || null;
+    } else {
+      const username = rawId.replace(/^@/, '').toLowerCase();
+      const user = await this.userModel.findOne({ username }).select('_id').exec();
+      canonicalId = user?._id?.toString() || null;
+    }
+
+    if (!canonicalId) {
+      return { followersCount: 0, followingCount: 0 };
+    }
+
+    const objectId = new Types.ObjectId(canonicalId);
+    const [followersCount, followingCount] = await Promise.all([
+      this.followsModel.countDocuments({ followingId: objectId }),
+      this.followsModel.countDocuments({ followerId: objectId }),
+    ]);
 
     return { followersCount, followingCount };
   }
