@@ -114,7 +114,7 @@ const Register: React.FC = () => {
   }, [API_BASE_URL, registrationState.sessionToken]);
 
   const handleVerifyEmail = useCallback(async () => {
-    if (!/^\\d{6}$/.test(otpCode)) {
+    if (!/^\d{6}$/.test(otpCode)) {
       setError('Enter the 6-digit code sent to your email.');
       return;
     }
@@ -241,7 +241,7 @@ const Register: React.FC = () => {
                   autoComplete="one-time-code"
                   maxLength={6}
                   value={otpCode}
-                  onChange={(event) => setOtpCode(event.target.value.replace(/\\D/g, '').slice(0, 6))}
+                  onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                   disabled={loading}
                   placeholder="000000"
                 />
