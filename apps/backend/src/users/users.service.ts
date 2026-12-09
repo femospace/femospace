@@ -14,9 +14,7 @@ export class UsersService {
 
     async create(createUserDto: CreateUserDto, passwordHash: string): Promise<UserDocument> {
         const existingUser = await this.userModel.findOne({ email: createUserDto.email });
-        if (existingUser) {
-            throw new ConflictException('Email already exists');
-        }
+        if (existingUser) throw new ConflictException('Email already exists');
 
         const createdUser = new this.userModel({
             email: createUserDto.email,
@@ -28,9 +26,7 @@ export class UsersService {
                 gender: createUserDto.gender,
                 country: createUserDto.country,
             },
-            security: {
-                loginAttempts: 0,
-            },
+            security: { loginAttempts: 0 },
             termsAccepted: createUserDto.termsAccepted,
             privacyAccepted: createUserDto.privacyAccepted,
             username: this.generateHandle(createUserDto),
@@ -39,7 +35,6 @@ export class UsersService {
         });
 
         const user = await createdUser.save();
-
         await this.legalService.acceptLegal({
             userId: user._id.toString(),
             termsVersion: '1.0.0',
@@ -48,7 +43,6 @@ export class UsersService {
             ip: 'unknown',
             device: 'unknown',
         });
-
         return user;
     }
 
@@ -62,7 +56,9 @@ export class UsersService {
 
     async findByUsername(username: string): Promise<UserDocument | null> {
         const normalized = username.trim().replace(/^@/, '').toLowerCase();
-        return this.userModel.findOne({ username: normalized }).exec();
+        return this.userModel.findOne({
+            $or: [{ username: normalized }, { username: `@${normalized}` }],
+        }).exec();
     }
 
     async findByIdentifier(
