@@ -85,7 +85,7 @@ export class RegistrationService {
     /**
      * STEP 2: Process account information (email, password, country, terms)
      */
-    async processStep2(sessionToken: string, dto: CreateStep2Dto): Promise<{ sessionToken: string }> {
+    async processStep2(sessionToken: string, dto: CreateStep2Dto): Promise<{ sessionToken: string; emailVerificationRequired: boolean; message: string }> {
         try {
             // Validate session
             const session = this.validateSession(sessionToken);
