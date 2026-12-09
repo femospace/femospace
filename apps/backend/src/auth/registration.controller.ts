@@ -25,13 +25,28 @@ export class RegistrationController {
     @Post('step2')
     @HttpCode(HttpStatus.OK)
     async registerStep2(@Body() body: { sessionToken: string; data: CreateStep2Dto }) {
-        const { sessionToken, data } = body;
+        const { sessionToken } = body;
+        const data = body.data || (body as any);
 
         if (!sessionToken) {
             throw new BadRequestException('Session token is required');
         }
 
         return this.registrationService.processStep2(sessionToken, data);
+    }
+
+    @Post('verify-email')
+    @HttpCode(HttpStatus.OK)
+    async verifyRegistrationEmail(@Body() body: { sessionToken: string; code: string }) {
+        if (!body.sessionToken || !body.code) throw new BadRequestException('Session token and code are required');
+        return this.registrationService.verifyRegistrationEmail(body.sessionToken, body.code);
+    }
+
+    @Post('resend-email-code')
+    @HttpCode(HttpStatus.OK)
+    async resendRegistrationEmailCode(@Body('sessionToken') sessionToken: string) {
+        if (!sessionToken) throw new BadRequestException('Session token is required');
+        return this.registrationService.resendRegistrationOtp(sessionToken);
     }
 
     /**
@@ -41,7 +56,8 @@ export class RegistrationController {
     @Post('step3')
     @HttpCode(HttpStatus.OK)
     async registerStep3(@Body() body: { sessionToken: string; data: CreateStep3Dto }) {
-        const { sessionToken, data } = body;
+        const { sessionToken } = body;
+        const data = body.data || (body as any);
 
         if (!sessionToken) {
             throw new BadRequestException('Session token is required');
