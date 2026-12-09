@@ -102,6 +102,10 @@ export class AuthService {
             await this.auditService.log({ userId: user._id.toString(), action: 'LOGIN_ATTEMPT', category: 'AUTH', status: 'FAILURE', ...context });
             throw new ForbiddenException('Invalid credentials');
         }
+        if (!user.isEmailVerified) {
+            await this.auditService.log({ userId: user._id.toString(), action: 'LOGIN_ATTEMPT_EMAIL_UNVERIFIED', category: 'AUTH', status: 'FAILURE', ...context });
+            throw new ForbiddenException('Email not verified. Please verify your email before logging in.');
+        }
 
         // Assess risk before proceeding
         const risk = await this.securityService.assessRisk(user._id.toString(), context);
@@ -296,8 +300,7 @@ export class AuthService {
             throw new ForbiddenException('Invalid identifier or password');
         }
 
-        // 4) Check if email is verified (BLOCKING)
-        /* 
+        // Email verification is mandatory before issuing a session or token.
         if (!user.isEmailVerified) {
             await this.auditService.log({
                 userId: user._id.toString(),
@@ -308,7 +311,6 @@ export class AuthService {
             });
             throw new ForbiddenException('Email not verified. Please verify your email before logging in.');
         }
-        */
 
         // 5) Check rate limiting / brute-force protection
         if (user.security.lockoutUntil && new Date() < new Date(user.security.lockoutUntil)) {
