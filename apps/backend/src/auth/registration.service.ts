@@ -15,6 +15,8 @@ import { PasswordValidator } from '../common/utils/password-validator';
 import { FemoIdGenerator } from '../common/utils/femo-id-generator';
 import { FemoMailUtils } from '../common/utils/femo-mail.utils';
 import * as argon2 from 'argon2';
+import { ConfigService } from '@nestjs/config';
+import { createHash, randomInt } from 'crypto';
 
 interface RegistrationSession {
     step1Data: CreateStep1Dto;
@@ -23,6 +25,11 @@ interface RegistrationSession {
     sessionToken: string;
     createdAt: Date;
     expiresAt: Date;
+    emailOtpHash?: string;
+    emailOtpExpiresAt?: Date;
+    emailOtpAttempts?: number;
+    emailVerified?: boolean;
+    emailOtpLastSentAt?: Date;
 }
 
 @Injectable()
@@ -31,7 +38,10 @@ export class RegistrationService {
     private registrationSessions: Map<string, RegistrationSession> = new Map();
     private SESSION_EXPIRY_MS = 30 * 60 * 1000; // 30 minutes
 
-    constructor(@InjectModel(User.name) private userModel: Model<UserDocument>) { }
+    constructor(
+        @InjectModel(User.name) private userModel: Model<UserDocument>,
+        private readonly configService: ConfigService,
+    ) { }
 
     /**
      * STEP 1: Process personal information
@@ -107,15 +117,78 @@ export class RegistrationService {
             }
 
             // Update session with step 2 data
-            session.step2Data = dto;
+            session.step2Data = { ...dto, email: dto.email.trim().toLowerCase() };
+            await this.sendRegistrationOtp(sessionToken, session.step2Data.email);
             this.registrationSessions.set(sessionToken, session);
-            this.logger.log(`Step 2 completed for session: ${sessionToken}`);
+            this.logger.log('Registration email OTP sent');
 
-            return { sessionToken };
+            return { sessionToken, emailVerificationRequired: true, message: 'Verification code sent to your email' };
         } catch (error) {
             this.logger.error(`Step 2 processing failed: ${error.message}`);
             throw error;
         }
+    }
+
+    async verifyRegistrationEmail(sessionToken: string, code: string) {
+        const session = this.validateSession(sessionToken);
+        if (!session.step2Data?.email || !session.emailOtpHash || !session.emailOtpExpiresAt) {
+            throw new BadRequestException('Request a new verification code');
+        }
+        if (session.emailOtpExpiresAt.getTime() < Date.now()) {
+            throw new BadRequestException('Verification code expired. Request a new one.');
+        }
+        if (!/^\\d{6}$/.test(String(code || ''))) throw new BadRequestException('Enter the 6-digit code');
+        if ((session.emailOtpAttempts || 0) >= 5) throw new BadRequestException('Too many attempts. Request a new code.');
+        const supplied = createHash('sha256').update(String(code)).digest('hex');
+        if (supplied !== session.emailOtpHash) {
+            session.emailOtpAttempts = (session.emailOtpAttempts || 0) + 1;
+            throw new BadRequestException('Incorrect verification code');
+        }
+        session.emailVerified = true;
+        session.emailOtpHash = undefined;
+        session.emailOtpExpiresAt = undefined;
+        this.registrationSessions.set(sessionToken, session);
+        return { success: true, message: 'Email verified successfully' };
+    }
+
+    async resendRegistrationOtp(sessionToken: string) {
+        const session = this.validateSession(sessionToken);
+        const email = session.step2Data?.email;
+        if (!email) throw new BadRequestException('Complete account details first');
+        if (session.emailVerified) return { success: true, message: 'Email already verified' };
+        if (session.emailOtpLastSentAt && Date.now() - session.emailOtpLastSentAt.getTime() < 60_000) {
+            throw new BadRequestException('Please wait 60 seconds before requesting another code');
+        }
+        await this.sendRegistrationOtp(sessionToken, email);
+        return { success: true, message: 'A new verification code has been sent' };
+    }
+
+    private async sendRegistrationOtp(sessionToken: string, email: string) {
+        const apiKey = this.configService.get<string>('RESEND_API_KEY');
+        if (!apiKey) throw new InternalServerErrorException('Email service is not configured');
+        const code = randomInt(100000, 1000000).toString();
+        const from = this.configService.get<string>('RESEND_FROM_EMAIL') || 'FemoSpace <onboarding@resend.dev>';
+        const response = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                from,
+                to: [email],
+                subject: 'Your FemoSpace verification code',
+                html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#202124"><h2>Verify your email</h2><p>Use this 6-digit code to complete your FemoSpace registration:</p><div style="font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f3f4f6;border-radius:10px;text-align:center">${code}</div><p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p></div>`,
+            }),
+        });
+        if (!response.ok) {
+            const detail = await response.text();
+            this.logger.error(`Resend email request failed: ${response.status} ${detail.slice(0, 300)}`);
+            throw new InternalServerErrorException('Could not send verification email. Check the verified sender domain in Resend.');
+        }
+        const session = this.validateSession(sessionToken);
+        session.emailOtpHash = createHash('sha256').update(code).digest('hex');
+        session.emailOtpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+        session.emailOtpAttempts = 0;
+        session.emailOtpLastSentAt = new Date();
+        this.registrationSessions.set(sessionToken, session);
     }
 
     /**
@@ -130,6 +203,9 @@ export class RegistrationService {
 
             if (!step2) {
                 throw new BadRequestException('Step 2 data is missing. Please complete Step 2 first.');
+            }
+            if (!session.emailVerified) {
+                throw new BadRequestException('Please verify your email before completing registration');
             }
 
             // Validate Femo Mail format
