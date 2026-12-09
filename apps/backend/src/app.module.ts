@@ -39,9 +39,16 @@ import { I18nService } from './common/services/i18n.service';
     }),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
-      useFactory: async (configService: ConfigService) => ({
-        uri: configService.get<string>('MONGODB_URI') || configService.get<string>('MONGO_URI') || configService.get<string>('DATABASE_URL') || 'mongodb://127.0.0.1:27017/femo-space',
-      }),
+      useFactory: async (configService: ConfigService) => {
+        const uri = configService.get<string>('MONGODB_URI') || configService.get<string>('MONGO_URI') || configService.get<string>('DATABASE_URL');
+        if (!uri) {
+          throw new Error('Database connection is not configured. Set MONGODB_URI (or MONGO_URI / DATABASE_URL).');
+        }
+        return {
+          uri,
+          serverSelectionTimeoutMS: 10000,
+        };
+      },
       inject: [ConfigService],
     }),
     UsersModule,
