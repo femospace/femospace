@@ -253,7 +253,7 @@ export class RegistrationService {
                     : null,
                 termsAccepted: step2.termsAccepted,
                 privacyAccepted: step2.privacyAccepted,
-                isEmailVerified: false,
+                isEmailVerified: true,
                 isPhoneVerified: false,
             });
 
