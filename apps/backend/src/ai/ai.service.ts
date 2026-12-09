@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadGatewayException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AIConversation, AIConversationDocument } from './schemas/ai-conversation.schema';
@@ -12,8 +12,9 @@ import OpenAI from 'openai';
 
 @Injectable()
 export class AIService {
-    private readonly AI_CREDIT_COST = 0.05; // $0.05 per AI request
-    private readonly openai: OpenAI;
+    private readonly logger = new Logger(AIService.name);
+    private readonly AI_CREDIT_COST = 0.05;
+    private readonly openai?: OpenAI;
 
     constructor(
         @InjectModel(AIConversation.name) private conversationModel: Model<AIConversationDocument>,
@@ -23,7 +24,12 @@ export class AIService {
         private readonly geminiService: GeminiService,
     ) {
         const apiKey = this.configService.get<string>('OPENAI_API_KEY');
-        this.openai = new OpenAI({ apiKey });
+        if (apiKey) {
+            this.openai = new OpenAI({ apiKey });
+            this.logger.log('OpenAI provider configured.');
+        } else {
+            this.logger.warn('OPENAI_API_KEY is not configured.');
+        }
     }
 
     async createConversation(userId: string, createDto: CreateAIConversationDto): Promise<AIConversation> {
@@ -43,20 +49,14 @@ export class AIService {
     }
 
     async sendMessage(userId: string, sendDto: SendAIMessageDto): Promise<AIMessage[]> {
-        // 0. Verify conversation belongs to user
         const conversation = await this.conversationModel.findOne({ _id: sendDto.conversationId, userId });
         if (!conversation) {
             throw new NotFoundException('Conversation not found or access denied');
         }
 
-        // 1. Deduct AI Credits BEFORE making the expensive API call
-        try {
-            await this.walletService.deductAICredits(userId, this.AI_CREDIT_COST, 'AI Chat GPT-4');
-        } catch (error) {
-            throw new Error('Insufficient balance to use AI features. Please top up your wallet.');
-        }
+        // Keep the existing wallet policy: do not provide paid AI usage without credits.
+        await this.walletService.deductAICredits(userId, this.AI_CREDIT_COST, 'Femo AI Chat');
 
-        // 2. Save User Message
         const userMessage = new this.messageModel({
             conversationId: sendDto.conversationId,
             role: 'user',
@@ -65,32 +65,54 @@ export class AIService {
         });
         await userMessage.save();
 
-        // 3. Generate REAL AI Response from OpenAI
         const previousMessages = await this.messageModel
             .find({ conversationId: sendDto.conversationId })
             .sort({ createdAt: 1 })
             .limit(10)
             .exec();
 
-        const messagesForOpenAI: any[] = previousMessages.map(msg => ({
-            role: msg.role === 'user' ? 'user' : 'assistant',
-            content: msg.content
-        }));
-
-        if (!messagesForOpenAI.some(m => m.content === sendDto.content)) {
-            messagesForOpenAI.push({ role: 'user', content: sendDto.content });
+        let aiResponseContent = '';
+        if (this.openai) {
+            try {
+                const messages = previousMessages.map(msg => ({
+                    role: msg.role === 'user' ? 'user' as const : 'assistant' as const,
+                    content: msg.content,
+                }));
+                const completion = await this.openai.chat.completions.create({
+                    model: 'gpt-4o-mini',
+                    messages: [
+                        {
+                            role: 'system',
+                            content: 'You are Femo AI, the official AI assistant of FemoSpace. Help users with marketplace deals, video content, and business tools. Be accurate, safe, concise, and professional.',
+                        },
+                        ...messages,
+                    ],
+                    temperature: 0.7,
+                });
+                aiResponseContent = completion.choices[0]?.message?.content || '';
+                if (aiResponseContent) this.logger.log('Femo AI response generated with OpenAI.');
+            } catch (error) {
+                this.logger.warn(`OpenAI request failed; trying Gemini fallback: ${error instanceof Error ? error.message : 'unknown error'}`);
+            }
         }
 
-        const completion = await this.openai.chat.completions.create({
-            model: "gpt-4o-mini",
-            messages: [
-                { role: "system", content: "You are Antigravity, the official AI assistant of FemoSpace. You help users with marketplace deals, video content, and business tools. Keep responses concise and professional." },
-                ...messagesForOpenAI
-            ],
-            temperature: 0.7,
-        });
+        if (!aiResponseContent) {
+            try {
+                const history = previousMessages.slice(0, -1).map(msg => ({
+                    role: msg.role === 'user' ? 'user' : 'model',
+                    parts: [{ text: msg.content }],
+                }));
+                aiResponseContent = await this.geminiService.generateResponse(sendDto.content, history);
+                if (aiResponseContent) this.logger.log('Femo AI response generated with Gemini fallback.');
+            } catch (error) {
+                this.logger.error(`Gemini fallback failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+                throw new BadGatewayException('Femo AI is temporarily unavailable. Please try again shortly.');
+            }
+        }
 
-        const aiResponseContent = completion.choices[0].message.content || 'I am sorry, I could not process that request.';
+        if (!aiResponseContent) {
+            throw new BadGatewayException('Femo AI did not return a response. Please try again.');
+        }
 
         const aiMessage = new this.messageModel({
             conversationId: sendDto.conversationId,
@@ -99,33 +121,23 @@ export class AIService {
         });
         await aiMessage.save();
 
-        // 4. Update conversation timestamp
-        await this.conversationModel.updateOne({ _id: sendDto.conversationId }, { updatedAt: new Date() });
+        await this.conversationModel.updateOne(
+            { _id: sendDto.conversationId },
+            { updatedAt: new Date() },
+        );
 
         return [userMessage, aiMessage];
     }
 
-    /**
-     * Specialized tool logic (Post Gen, SEO, Ad Copy)
-     * Deducts higher credits for specialized intelligence tools.
-     */
     async generateToolResponse(userId: string, toolType: string, input: any): Promise<any> {
-        const cost = 0.50; // $0.50 per tool generation
+        const cost = 0.50;
+        await this.walletService.deductAICredits(userId, cost, `${toolType} Generation`);
 
-        // 1. Credit Check
-        try {
-            await this.walletService.deductAICredits(userId, cost, `${toolType} Generation`);
-        } catch (error) {
-            throw new Error('Insufficient balance for specialized AI tools.');
-        }
+        let systemPrompt = 'You are an expert content creator.';
+        if (toolType === 'SEO_OPTIMIZER') systemPrompt = 'You are an SEO specialist. Optimize the following text for search engines, focusing on high-intent keywords.';
+        if (toolType === 'AD_COPY') systemPrompt = 'You are a professional copywriter. Create high-converting ad copy for social media based on the provided product details.';
+        if (toolType === 'POST_GEN') systemPrompt = 'You are a social media influencer. Generate an engaging post with emojis and relevant hashtags.';
 
-        // 2. Specialized System Prompt
-        let systemPrompt = "You are an expert content creator.";
-        if (toolType === 'SEO_OPTIMIZER') systemPrompt = "You are an SEO specialist. Optimize the following text for search engines, focusing on high-intent keywords.";
-        if (toolType === 'AD_COPY') systemPrompt = "You are a professional copywriter. Create high-converting ad copy for social media based on the provided product details.";
-        if (toolType === 'POST_GEN') systemPrompt = "You are a social media influencer. Generate a viral-style post with emojis and hashtags.";
-
-        // 3. Real Gemini Call (Faster and specifically good for content tools)
         const prompt = `${systemPrompt}\n\nInput: ${typeof input === 'string' ? input : JSON.stringify(input)}`;
         const content = await this.geminiService.generateResponse(prompt);
 
@@ -134,9 +146,9 @@ export class AIService {
             content,
             meta: {
                 creditsUsed: cost,
-                engine: 'gemini-1.5-flash',
-                timestamp: new Date().toISOString()
-            }
+                engine: 'gemini-4-hydrogen',
+                timestamp: new Date().toISOString(),
+            },
         };
     }
 
