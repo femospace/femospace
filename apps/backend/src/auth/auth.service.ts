@@ -2,7 +2,7 @@ import { Injectable, ForbiddenException, BadRequestException } from '@nestjs/com
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
-import { createHash, randomInt } from 'crypto';
+import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { PasswordValidator } from '../common/utils/password-validator';
 import { UsersService } from '../users/users.service';
 import { SecurityService } from '../security/security.service';
@@ -285,7 +285,8 @@ export class AuthService {
             !user.passwordResetVerifiedAt ||
             Date.now() - new Date(user.passwordResetVerifiedAt).getTime() > 10 * 60 * 1000 ||
             new Date(user.passwordResetExpiresAt).getTime() <= Date.now() ||
-            createHash('sha256').update(String(code || '')).digest('hex') !== user.passwordResetCodeHash) {
+            !/^\\d{6}$/.test(String(code || '')) ||
+            !timingSafeEqual(createHash('sha256').update(String(code || '')).digest(), Buffer.from(user.passwordResetCodeHash || '', 'hex'))) {
             throw new BadRequestException('Password reset authorization expired. Request a new code.');
         }
         if (!PasswordValidator.isValid(newPassword)) {
