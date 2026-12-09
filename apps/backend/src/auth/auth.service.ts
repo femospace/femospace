@@ -294,7 +294,10 @@ export class AuthService {
         const passwordHash = await argon2.hash(newPassword);
         await this.usersService.update(user._id.toString(), {
             passwordHash,
-            security: { ...user.security, refreshTokenHash: null, passwordChangedAt: new Date() },
+            'security.refreshTokenHash': null,
+            'security.passwordChangedAt': new Date(),
+            'security.loginAttempts': 0,
+            'security.lockoutUntil': null,
             passwordResetCodeHash: null,
             passwordResetExpiresAt: null,
             passwordResetAttempts: 0,
