@@ -268,8 +268,11 @@ export class AuthService {
         if ((user.passwordResetAttempts || 0) >= 5) {
             throw new BadRequestException('Too many attempts. Request a new code.');
         }
-        if (!/^\d{6}$/.test(String(code || '')) ||
-            createHash('sha256').update(String(code)).digest('hex') !== user.passwordResetCodeHash) {
+        const codeText = String(code || '');
+        const suppliedHash = createHash('sha256').update(codeText).digest();
+        const expectedHash = Buffer.from(user.passwordResetCodeHash, 'hex');
+        const hashMatches = expectedHash.length === suppliedHash.length && timingSafeEqual(suppliedHash, expectedHash);
+        if (!/^\d{6}$/.test(codeText) || !hashMatches) {
             await this.usersService.update(user._id.toString(), {
                 passwordResetAttempts: (user.passwordResetAttempts || 0) + 1,
             } as any);
@@ -281,12 +284,18 @@ export class AuthService {
 
     async resetPassword(identifier: string, code: string, newPassword: string) {
         const user = await this.findPasswordResetUser(identifier);
-        if (!user || !user.passwordResetCodeHash || !user.passwordResetExpiresAt ||
-            !user.passwordResetVerifiedAt ||
+        if (!user || !user.passwordResetCodeHash || !user.passwordResetExpiresAt || !user.passwordResetVerifiedAt) {
+            throw new BadRequestException('Password reset authorization expired. Request a new code.');
+        }
+        const resetCode = String(code || '');
+        const suppliedResetHash = createHash('sha256').update(resetCode).digest();
+        const expectedResetHash = Buffer.from(user.passwordResetCodeHash, 'hex');
+        const resetCodeMatches = /^\d{6}$/.test(resetCode) &&
+            expectedResetHash.length === suppliedResetHash.length &&
+            timingSafeEqual(suppliedResetHash, expectedResetHash);
+        if (!resetCodeMatches ||
             Date.now() - new Date(user.passwordResetVerifiedAt).getTime() > 10 * 60 * 1000 ||
-            new Date(user.passwordResetExpiresAt).getTime() <= Date.now() ||
-            !/^\\d{6}$/.test(String(code || '')) ||
-            !timingSafeEqual(createHash('sha256').update(String(code || '')).digest(), Buffer.from(user.passwordResetCodeHash || '', 'hex'))) {
+            new Date(user.passwordResetExpiresAt).getTime() <= Date.now()) {
             throw new BadRequestException('Password reset authorization expired. Request a new code.');
         }
         if (!PasswordValidator.isValid(newPassword)) {
