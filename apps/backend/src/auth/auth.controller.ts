@@ -1,7 +1,6 @@
 import { Controller, Post, Body, HttpCode, HttpStatus, Res, Req, UseGuards, ForbiddenException } from '@nestjs/common';
 import { Response, Request } from 'express';
 import { AuthService } from './auth.service';
-import { CreateUserDto } from '../users/dto/create-user.dto';
 import { LoginDto } from './dto/login.dto';
 import { LoginIdentifierDto } from './dto/login-identifier.dto';
 import { AuthGuard } from '@nestjs/passport';
@@ -18,15 +17,8 @@ export class AuthController {
 
     @Post('register')
     @HttpCode(HttpStatus.OK)
-    async signup(@Body() createUserDto: CreateUserDto, @Res({ passthrough: true }) res: Response) {
-        const result = await this.authService.register(createUserDto);
-
-        res.cookie('refresh_token', result.refresh_token, {
-            ...refreshCookieOptions(),
-            maxAge: 7 * 24 * 60 * 60 * 1000,
-        });
-
-        return { access_token: result.access_token, user: result.user };
+    async signup() {
+        throw new ForbiddenException('Direct registration is disabled. Please use the verified multi-step registration flow.');
     }
 
     @Post('login')
