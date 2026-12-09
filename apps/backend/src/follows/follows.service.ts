@@ -51,8 +51,9 @@ export class FollowsService {
 
     if (Types.ObjectId.isValid(rawId) && String(new Types.ObjectId(rawId)) === rawId.toLowerCase()) {
       canonicalId = rawId;
-    } else if (/^\\d+$/.test(rawId)) {
-      const user = await this.userModel.findOne({ femoId: Number(rawId) }).select('_id').exec();
+    } else if (/^\d+$/.test(rawId)) {
+      const numericId = Number(rawId);
+      const user = await this.userModel.findOne({ $or: [{ femoId: numericId }, { femoId: rawId as any }] }).select('_id').exec();
       canonicalId = user?._id?.toString() || null;
     } else {
       const username = rawId.replace(/^@/, '').toLowerCase();
