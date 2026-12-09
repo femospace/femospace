@@ -16,7 +16,7 @@ import { FemoIdGenerator } from '../common/utils/femo-id-generator';
 import { FemoMailUtils } from '../common/utils/femo-mail.utils';
 import * as argon2 from 'argon2';
 import { ConfigService } from '@nestjs/config';
-import { createHash, randomInt, randomBytes } from 'crypto';
+import { createHash, randomInt, randomBytes, timingSafeEqual } from 'crypto';
 import { RegistrationSessionRecord, RegistrationSessionDocument } from './schemas/registration-session.schema';
 
 @Injectable()
@@ -84,8 +84,10 @@ export class RegistrationService {
         if (!/^\d{6}$/.test(String(code || ''))) throw new BadRequestException('Enter the 6-digit code');
         if ((session.emailOtpAttempts || 0) >= 5) throw new BadRequestException('Too many attempts. Request a new code.');
 
-        const supplied = createHash('sha256').update(String(code)).digest('hex');
-        if (supplied !== session.emailOtpHash) {
+        const supplied = createHash('sha256').update(String(code)).digest();
+        const expected = Buffer.from(session.emailOtpHash, 'hex');
+        const matches = expected.length === supplied.length && timingSafeEqual(supplied, expected);
+        if (!matches) {
             session.emailOtpAttempts = (session.emailOtpAttempts || 0) + 1;
             await session.save();
             throw new BadRequestException('Incorrect verification code');
