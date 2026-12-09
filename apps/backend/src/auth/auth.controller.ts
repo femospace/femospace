@@ -6,6 +6,12 @@ import { LoginDto } from './dto/login.dto';
 import { LoginIdentifierDto } from './dto/login-identifier.dto';
 import { AuthGuard } from '@nestjs/passport';
 
+const refreshCookieOptions = () => ({
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' as const : 'lax' as const,
+});
+
 @Controller('auth')
 export class AuthController {
     constructor(private readonly authService: AuthService) { }
@@ -16,9 +22,7 @@ export class AuthController {
         const result = await this.authService.register(createUserDto);
 
         res.cookie('refresh_token', result.refresh_token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
+            ...refreshCookieOptions(),
             maxAge: 7 * 24 * 60 * 60 * 1000,
         });
 
@@ -39,9 +43,7 @@ export class AuthController {
         }
 
         res.cookie('refresh_token', result.refresh_token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
+            ...refreshCookieOptions(),
             maxAge: 7 * 24 * 60 * 60 * 1000,
         });
 
@@ -76,9 +78,7 @@ export class AuthController {
         }
 
         res.cookie('refresh_token', result.refresh_token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
+            ...refreshCookieOptions(),
             maxAge: 7 * 24 * 60 * 60 * 1000,
         });
 
@@ -100,9 +100,7 @@ export class AuthController {
         });
 
         res.cookie('refresh_token', tokens.refresh_token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
+            ...refreshCookieOptions(),
             maxAge: 7 * 24 * 60 * 60 * 1000,
         });
 
@@ -115,7 +113,7 @@ export class AuthController {
     async logout(@Req() req: any, @Res({ passthrough: true }) res: Response) {
         const userId = req.user['sub'];
         await this.authService.logout(userId);
-        res.clearCookie('refresh_token');
+        res.clearCookie('refresh_token', refreshCookieOptions());
         return { message: 'Logged out' };
     }
 
@@ -128,9 +126,7 @@ export class AuthController {
         const tokens = await this.authService.refreshTokens(refreshToken);
 
         res.cookie('refresh_token', tokens.refresh_token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'strict',
+            ...refreshCookieOptions(),
             maxAge: 7 * 24 * 60 * 60 * 1000,
         });
 
