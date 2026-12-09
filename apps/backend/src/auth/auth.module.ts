@@ -12,6 +12,7 @@ import { SecurityModule } from '../security/security.module';
 import { AuditModule } from '../audit/audit.module';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { User, UserSchema } from '../users/schemas/user.schema';
+import { RegistrationSessionRecord, RegistrationSessionSchema } from './schemas/registration-session.schema';
 
 @Module({
   imports: [
@@ -19,7 +20,10 @@ import { User, UserSchema } from '../users/schemas/user.schema';
     SecurityModule,
     AuditModule,
     PassportModule,
-    MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
+    MongooseModule.forFeature([
+      { name: User.name, schema: UserSchema },
+      { name: RegistrationSessionRecord.name, schema: RegistrationSessionSchema },
+    ]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({
