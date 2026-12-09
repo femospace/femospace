@@ -211,7 +211,7 @@ export class AuthService {
     private async findPasswordResetUser(identifier: string) {
         const value = String(identifier || '').trim().toLowerCase();
         if (!value) return null;
-        if (/^\\d+$/.test(value)) return this.usersService.findByIdentifier({ femoId: Number(value) });
+        if (/^\d+$/.test(value)) return this.usersService.findByIdentifier({ femoId: Number(value) });
         if (value.endsWith('@femo.com')) return this.usersService.findByIdentifier({ femoMail: value });
         return this.usersService.findByEmail(value);
     }
@@ -268,7 +268,7 @@ export class AuthService {
         if ((user.passwordResetAttempts || 0) >= 5) {
             throw new BadRequestException('Too many attempts. Request a new code.');
         }
-        if (!/^\\d{6}$/.test(String(code || '')) ||
+        if (!/^\d{6}$/.test(String(code || '')) ||
             createHash('sha256').update(String(code)).digest('hex') !== user.passwordResetCodeHash) {
             await this.usersService.update(user._id.toString(), {
                 passwordResetAttempts: (user.passwordResetAttempts || 0) + 1,
