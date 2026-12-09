@@ -48,7 +48,7 @@ export class FollowsController {
     }
 
     const isFollowing = await this.followsService.isFollowing(followerId, userId);
-    return { success: true, data: { isFollowing } };
+    return { success: true, isFollowing, data: { isFollowing } };
   }
 
   @Get(':userId/follow-stats')
