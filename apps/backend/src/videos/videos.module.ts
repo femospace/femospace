@@ -6,6 +6,7 @@ import { Video, VideoSchema } from './schemas/video.schema';
 import { LiveStream, LiveStreamSchema } from './schemas/live-stream.schema';
 import { StudioScene, StudioSceneSchema, StudioSession, StudioSessionSchema } from './schemas/studio.schema';
 import { UsersModule } from '../users/users.module';
+import { PostsModule } from '../posts/posts.module';
 
 @Module({
     imports: [
@@ -16,6 +17,7 @@ import { UsersModule } from '../users/users.module';
             { name: StudioSession.name, schema: StudioSessionSchema },
         ]),
         UsersModule,
+        PostsModule,
     ],
     controllers: [VideosController],
     providers: [VideosService],

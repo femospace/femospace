@@ -8,119 +8,73 @@ import { UsersService } from '../users/users.service';
 import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { CreateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { v4 as uuidv4 } from 'uuid';
+import { PostsService } from '../posts/posts.service';
 
 @Injectable()
-export class VideosService implements OnModuleInit {
+export class VideosService {
     constructor(
         @InjectModel(Video.name) private videoModel: Model<VideoDocument>,
         @InjectModel(LiveStream.name) private liveStreamModel: Model<LiveStreamDocument>,
         @InjectModel(StudioScene.name) private studioSceneModel: Model<StudioSceneDocument>,
         @InjectModel(StudioSession.name) private studioSessionModel: Model<StudioSessionDocument>,
         private usersService: UsersService,
+        private postsService: PostsService,
     ) { }
-
-    async onModuleInit() {
-        const count = await this.videoModel.countDocuments();
-        if (count === 0) {
-            await this.videoModel.create([
-                {
-                    title: 'Morning in Tokyo 🇯🇵',
-                    url: 'https://assets.mixkit.co/videos/preview/mixkit-city-traffic-at-night-in-the-city-center-of-tokyo-4404-large.mp4',
-                    thumbnailUrl: 'https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?w=800&q=80',
-                    creatorId: 'sys-admin',
-                    type: 'reel',
-                    metrics: { likes: 12400, views: 500000, shares: 1200, comments: 450 },
-                    contentSafetyLevel: 'safe',
-                },
-                {
-                    title: 'Neon Nights',
-                    url: 'https://assets.mixkit.co/videos/preview/mixkit-pov-at-a-night-market-in-an-asian-city-4405-large.mp4',
-                    thumbnailUrl: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=800&q=80',
-                    creatorId: 'sys-admin',
-                    type: 'reel',
-                    metrics: { likes: 8900, views: 320000, shares: 900, comments: 310 },
-                    contentSafetyLevel: 'safe',
-                },
-                {
-                    title: 'Mountain Vibe',
-                    url: 'https://assets.mixkit.co/videos/preview/mixkit-going-down-a-curved-highway-down-a-mountain-41576-large.mp4',
-                    thumbnailUrl: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800&q=80',
-                    creatorId: 'sys-admin',
-                    type: 'reel',
-                    metrics: { likes: 5600, views: 180000, shares: 400, comments: 120 },
-                    contentSafetyLevel: 'safe',
-                },
-                {
-                    title: 'The Future of AI in 2026',
-                    description: 'Exploring the next 12 months in AI and how it will transform our social spaces.',
-                    url: 'https://assets.mixkit.co/videos/preview/mixkit-curious-cat-watching-tv-at-home-41619-large.mp4',
-                    thumbnailUrl: 'https://images.unsplash.com/photo-1677442136019-21780ecad995?w=1200&q=80',
-                    creatorId: 'sys-admin',
-                    type: 'video',
-                    metrics: { likes: 45000, views: 1200000, shares: 8900, comments: 3400 },
-                    contentSafetyLevel: 'safe',
-                    tags: ['ai', 'future', 'tech'],
-                },
-                {
-                    title: 'Space Exploration Doc',
-                    description: 'A deep dive into the latest Mars mission.',
-                    url: 'https://assets.mixkit.co/videos/preview/mixkit-stars-of-the-milky-way-in-the-night-sky-41617-large.mp4',
-                    thumbnailUrl: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=1200&q=80',
-                    creatorId: 'sys-admin',
-                    type: 'video',
-                    metrics: { likes: 12000, views: 450000, shares: 1200, comments: 800 },
-                    contentSafetyLevel: 'safe',
-                    tags: ['space', 'science'],
-                },
-                {
-                    title: '🔴 E-Sports World Finals - LIVE',
-                    url: 'https://assets.mixkit.co/videos/preview/mixkit-man-playing-with-his-dog-in-the-park-41618-large.mp4',
-                    thumbnailUrl: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?w=1200&q=80',
-                    creatorId: 'sys-admin',
-                    type: 'live',
-                    isLive: true,
-                    metrics: { likes: 120000, views: 45000, shares: 23000, comments: 12000 },
-                    contentSafetyLevel: 'safe',
-                }
-            ]);
-        }
-    }
 
     async findAll(requesterId: string, queryDto: VideoQueryDto) {
         const { type, page = 1, limit = 10, search, tags, trending } = queryDto;
         const user = await this.usersService.findById(requesterId);
         const isMinor = user?.isUnder18 || false;
+        const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
+        const safePage = Math.max(Number(page) || 1, 1);
 
-        const query: any = {};
+        const query: any = {
+            $or: [{ visibility: 'public' }, { creatorId: requesterId }],
+        };
         if (type) query.type = type;
+        if (type === 'live') query.isLive = true;
         if (isMinor) query.contentSafetyLevel = 'safe';
         if (search) {
-            query.$or = [
-                { title: { $regex: search, $options: 'i' } },
-                { description: { $regex: search, $options: 'i' } }
+            query.$and = [
+                { $or: [{ visibility: 'public' }, { creatorId: requesterId }] },
+                { $or: [
+                    { title: { $regex: search, $options: 'i' } },
+                    { description: { $regex: search, $options: 'i' } },
+                ] },
             ];
+            delete query.$or;
         }
-        if (tags && tags.length > 0) {
-            query.tags = { $in: tags };
-        }
+        if (tags?.length) query.tags = { $in: tags };
 
         const sort: any = trending ? { 'metrics.views': -1 } : { createdAt: -1 };
+        const [videos, total] = await Promise.all([
+            this.videoModel.find(query).sort(sort).skip((safePage - 1) * safeLimit).limit(safeLimit).lean().exec(),
+            this.videoModel.countDocuments(query),
+        ]);
 
-        const videos = await this.videoModel
-            .find(query)
-            .sort(sort)
-            .skip((page - 1) * limit)
-            .limit(limit)
-            .exec();
+        const data = await Promise.all(videos.map(async (video: any) => {
+            const creator = await this.usersService.findById(String(video.creatorId));
+            const profile = creator?.profile || {};
+            return {
+                ...video,
+                videoUrl: video.url,
+                creator: {
+                    _id: String(video.creatorId),
+                    username: creator?.username || 'creator',
+                    firstName: profile.firstName || '',
+                    lastName: profile.lastName || '',
+                    avatarUrl: profile.avatarUrl || creator?.avatarUrl || '',
+                    isVerified: Boolean(creator?.isVerified),
+                },
+                likes: [],
+                commentsCount: video.metrics?.comments || 0,
+                sharesCount: video.metrics?.shares || 0,
+                views: video.metrics?.views || 0,
+                viewerCount: video.viewerCount || 0,
+            };
+        }));
 
-        return {
-            data: videos,
-            meta: {
-                page,
-                limit,
-                hasMore: videos.length === limit,
-            },
-        };
+        return { data, meta: { page: safePage, limit: safeLimit, total, hasMore: safePage * safeLimit < total } };
     }
 
     async create(creatorId: string, data: CreateVideoDto) {
@@ -135,11 +89,31 @@ export class VideosService implements OnModuleInit {
 
         const newVideo = new this.videoModel({
             ...data,
+            url: data.url,
             creatorId,
             metrics: { likes: 0, views: 0, shares: 0, comments: 0 },
             contentSafetyLevel: safetyLevel,
         });
-        return newVideo.save();
+        const savedVideo = await newVideo.save();
+        try {
+            await this.postsService.create(creatorId, {
+                ownerType: 'user',
+                ownerId: creatorId,
+                type: data.type === 'reel' ? 'reel' : 'video',
+                content: data.description || data.title,
+                visibility: data.visibility || 'public',
+                status: 'published',
+                media: [{
+                    url: data.url,
+                    type: 'video',
+                    thumbnailUrl: data.thumbnailUrl || data.url,
+                }],
+            } as any);
+        } catch (error) {
+            await this.videoModel.findByIdAndDelete(savedVideo._id);
+            throw error;
+        }
+        return savedVideo;
     }
 
     async startLive(userId: string, data: any) {
