@@ -44,6 +44,7 @@ export class PaymentController {
      */
     @Post('webhook/stripe')
     async handleStripeWebhook(@Req() req: RawBodyRequest<Request>) {
+        if (!req.rawBody) throw new BadRequestException('Raw request body is required for Stripe verification');
         return this.paymentService.handleStripeWebhook(req.rawBody, req.headers['stripe-signature'] as string);
     }
 }
