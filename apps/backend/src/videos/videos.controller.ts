@@ -186,8 +186,8 @@ export class VideosController {
 
     @UseGuards(JwtAuthGuard)
     @Post(':id/view')
-    async view(@Param('id') id: string) {
-        return this.videosService.view(id);
+    async view(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.view(id, this.userId(req));
     }
 
     @UseGuards(JwtAuthGuard)
