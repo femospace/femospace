@@ -42,6 +42,7 @@ export class PaymentService {
             throw new BadRequestException('Deposit amount must be between 1 and 5000 USD');
         }
         if (!this.stripe) throw new ServiceUnavailableException('Stripe payments are not configured');
+        if (!this.stripeWebhookSecret) throw new ServiceUnavailableException('Stripe deposits are disabled until webhook signature verification is configured');
         try {
             const frontendUrl = this.configService.get<string>('FRONTEND_URL');
             if (!frontendUrl) throw new ServiceUnavailableException('Frontend return URL is not configured');
