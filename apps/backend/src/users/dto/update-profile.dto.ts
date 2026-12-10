@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsBoolean, IsArray, IsObject, MaxLength } from 'class-validator';
+import { IsOptional, IsString, IsBoolean, IsArray, IsObject } from 'class-validator';
 
 export class UpdateProfileDto {
     @IsOptional()
@@ -19,7 +19,6 @@ export class UpdateProfileDto {
 
     @IsOptional()
     @IsString()
-    @MaxLength(120)
     'profile.bio'?: string;
 
     @IsOptional()
