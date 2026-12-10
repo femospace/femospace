@@ -137,6 +137,24 @@ export class VideosController {
     }
 
     @UseGuards(JwtAuthGuard)
+    @Get(':id/comments')
+    async getComments(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.getVideoComments(id, this.userId(req));
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Post(':id/comments')
+    async addComment(@Param('id') id: string, @Request() req: any, @Body('content') content: string, @Body('parentId') parentId?: string) {
+        return this.videosService.addVideoComment(id, this.userId(req), content, parentId);
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Post(':id/share')
+    async share(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.shareVideo(id, this.userId(req));
+    }
+
+    @UseGuards(JwtAuthGuard)
     @Post(':id/like')
     async like(@Param('id') id: string, @Request() req: any) {
         return this.videosService.like(id, this.userId(req));
