@@ -269,8 +269,7 @@ export class VideosService {
     }
 
     async like(id: string, userId: string) {
-        const video = await this.videoModel.findById(id).exec();
-        if (!video) throw new NotFoundException('Video not found');
+        const video = await this.findOne(id, userId);
         const alreadyLiked = (video.likes || []).some((item: any) => String(item) === userId);
         if (alreadyLiked) {
             await this.videoModel.findByIdAndUpdate(id, { $pull: { likes: userId }, $inc: { 'metrics.likes': -1 } });
@@ -281,14 +280,14 @@ export class VideosService {
     }
 
     async save(id: string, userId: string) {
-        const video = await this.videoModel.findById(id).exec();
-        if (!video) throw new NotFoundException('Video not found');
+        const video = await this.findOne(id, userId);
         const alreadySaved = (video.savedBy || []).some((item: any) => String(item) === userId);
         await this.videoModel.findByIdAndUpdate(id, alreadySaved ? { $pull: { savedBy: userId } } : { $addToSet: { savedBy: userId } });
         return { saved: !alreadySaved };
     }
 
-    async view(id: string) {
+    async view(id: string, userId: string) {
+        await this.findOne(id, userId);
         return this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.views': 1 } }, { new: true });
     }
 
@@ -310,6 +309,7 @@ export class VideosService {
 
     async shareVideo(id: string, userId: string) {
         const video = await this.findOne(id, userId);
+        if (video.visibility === 'private') throw new ForbiddenException('Private videos cannot be shared publicly.');
         await this.postsService.create(userId, {
             ownerType: 'user', ownerId: userId, type: 'video',
             content: 'Shared a video: ' + video.title,
