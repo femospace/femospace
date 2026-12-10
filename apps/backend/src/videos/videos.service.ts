@@ -183,7 +183,7 @@ export class VideosService {
             const feedPost = await this.postsService.create(userId, {
                 ownerType: 'user', ownerId: userId, type: 'video',
                 content: '🔴 LIVE NOW: ' + video.title, visibility: video.visibility,
-                status: 'published', media: [],
+                status: 'published', media: [{ url: 'live:' + String(stream._id), type: 'video', metadata: { liveStreamId: String(stream._id), isLive: true } }],
             } as any);
             await this.videoModel.findByIdAndUpdate(video._id, { liveStreamId: stream._id, postId: (feedPost as any)._id });
             const credentials = await this.createLiveKitToken(roomName, userId, true);
