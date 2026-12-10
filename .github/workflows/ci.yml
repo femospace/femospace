@@ -64,12 +64,10 @@ jobs:
         run: |
           npm audit --json > monorepo-audit.json || true
           node -e "const a=require('./monorepo-audit.json'); console.log('Monorepo dependency audit:', JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(name + ': ' + v.severity + '; direct=' + v.isDirect + '; fix=' + JSON.stringify(v.fixAvailable));"
-      - name: Test backend workspace
-        run: npm test --workspace backend -- --runInBand
-      - name: Build backend workspace
-        run: npm run build --workspace backend
-      - name: Build production web workspace
-        run: npm run build --workspace web-app
+      - name: Run tests across all workspaces
+        run: npm test --workspaces --if-present -- --runInBand
+      - name: Build every application workspace
+        run: npm run build --workspaces --if-present
       - name: Commit verified monorepo lockfile updates
         if: github.event_name == 'push'
         run: |
