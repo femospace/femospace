@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Body, UseGuards, Request, UploadedFile, UseInterceptors, Param, Put } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { Controller, Get, Post, Body, UseGuards, Request, Param, Put } from '@nestjs/common';
 import { KycService } from './kyc.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { SubmitLevel1Dto, SubmitLivenessDto } from './dto/kyc.dto';
@@ -24,15 +23,8 @@ export class KycController {
     }
 
     @Post('document/:type')
-    @UseInterceptors(FileInterceptor('file'))
-    uploadDocument(
-        @Request() req: any,
-        @Param('type') type: KYCDocumentType,
-        @UploadedFile() file: Express.Multer.File
-    ) {
-        // In a real app, save file to secure storage and get path
-        const mockPath = `/secure/kyc/${req.user.userId}/${type}_${Date.now()}.png`;
-        return this.kycService.uploadDocument(req.user.userId, type, mockPath);
+    uploadDocument(@Request() req: any, @Param('type') type: KYCDocumentType) {
+        return this.kycService.uploadDocument(req.user.userId, type, '');
     }
 
     @Post('liveness')
