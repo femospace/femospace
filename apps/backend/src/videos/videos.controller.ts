@@ -1,11 +1,14 @@
-import { Controller, Get, Post, Body, Param, Query, UseGuards, Request, UploadedFile, UseInterceptors, Res, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Request, UploadedFile, UseInterceptors, Res, NotFoundException, BadRequestException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { VideosService } from './videos.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { CreateVideoDto, VideoQueryDto } from './dto/video.dto';
+import { CreateVideoDto, UpdateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import { InjectConnection } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { createHmac, timingSafeEqual } from 'crypto';
+import { Video, VideoDocument } from './schemas/video.schema';
 import { Connection } from 'mongoose';
 import { GridFSBucket, ObjectId } from 'mongodb';
 import { Response } from 'express';
@@ -18,8 +21,23 @@ export class VideosController {
     constructor(
         private readonly videosService: VideosService,
         @InjectConnection() private readonly connection: Connection,
+        @InjectModel(Video.name) private readonly videoModel: Model<VideoDocument>,
     ) { }
 
+    private userId(req: any): string {
+        return req.user?.userId || req.user?.id || req.user?.sub;
+    }
+
+    private verifyMediaAccess(fileId: string, access?: string) {
+        const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
+        if (!secret || !access) return false;
+        const [expiresText, supplied] = access.split('.');
+        const expires = Number(expiresText);
+        if (!Number.isSafeInteger(expires) || expires < Math.floor(Date.now() / 1000) || !/^[a-f0-9]{64}$/i.test(supplied || '')) return false;
+        const expected = createHmac('sha256', secret).update(fileId + '.' + expires).digest('hex');
+        const a = Buffer.from(expected); const b = Buffer.from(supplied);
+        return a.length === b.length && timingSafeEqual(a, b);
+    }
     private get bucket() {
         if (!this.connection.db) throw new Error('Database connection is not ready');
         return new GridFSBucket(this.connection.db, { bucketName: 'videoFiles' });
@@ -38,8 +56,9 @@ export class VideosController {
     }))
     async uploadVideoFile(@Request() req: any, @UploadedFile() file: Express.Multer.File) {
         if (!file) throw new BadRequestException('Select a valid video or thumbnail file');
+        const ownerId = this.userId(req);
         const stream = this.bucket.openUploadStream(file.originalname, {
-            metadata: { ownerId: req.user.userId || req.user.id || req.user.sub, contentType: file.mimetype },
+            metadata: { ownerId, contentType: file.mimetype },
         });
         await new Promise<void>((resolve, reject) => {
             Readable.from(file.buffer).pipe(stream).on('finish', resolve).on('error', reject);
@@ -54,11 +73,15 @@ export class VideosController {
         const objectId = new ObjectId(id);
         const [file] = await this.bucket.find({ _id: objectId }).toArray();
         if (!file) throw new NotFoundException('Media not found');
+        const relatedVideos = await this.videoModel.find({ $or: [{ url: { $regex: id } }, { thumbnailUrl: { $regex: id } }] }).select('visibility').lean().exec();
+        if (!relatedVideos.length) throw new NotFoundException('Media not found');
+        const isPublic = relatedVideos.some((item: any) => item.visibility !== 'private');
+        if (!isPublic && !this.verifyMediaAccess(id, req.query?.access)) throw new NotFoundException('Media not found');
         const range = req.headers.range as string | undefined;
         const contentType = file.metadata?.contentType || 'application/octet-stream';
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Content-Type', contentType);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', isPublic ? 'public, max-age=86400' : 'private, max-age=1800');
         res.setHeader('Content-Disposition', 'inline');
         if (range) {
             const match = /^bytes=(\d*)-(\d*)$/.exec(range);
@@ -80,85 +103,128 @@ export class VideosController {
     @Get('reels')
     @ApiOperation({ summary: 'Get short-form Reels' })
     async getReels(@Request() req: any, @Query() query: VideoQueryDto) {
-        return this.videosService.findAll(req.user.userId || req.user.id || req.user.sub, { ...query, type: 'reel' });
+        return this.videosService.findAll(this.userId(req), { ...query, type: 'reel' });
     }
 
     @UseGuards(JwtAuthGuard)
     @Get('live')
     @ApiOperation({ summary: 'Get active Live Streams' })
     async getLives(@Request() req: any, @Query() query: VideoQueryDto) {
-        return this.videosService.findAll(req.user.userId || req.user.id || req.user.sub, { ...query, type: 'live' });
+        return this.videosService.findAll(this.userId(req), { ...query, type: 'live' });
     }
 
     @UseGuards(JwtAuthGuard)
     @Get()
     @ApiOperation({ summary: 'Get long-form Videos' })
     async getVideos(@Request() req: any, @Query() query: VideoQueryDto) {
-        return this.videosService.findAll(req.user.userId || req.user.id || req.user.sub, query);
+        return this.videosService.findAll(this.userId(req), query);
     }
 
     @UseGuards(JwtAuthGuard)
     @Post()
     @ApiOperation({ summary: 'Create a new video/reel record' })
     async create(@Request() req: any, @Body() data: CreateVideoDto) {
-        return this.videosService.create(req.user.userId || req.user.id || req.user.sub, data);
+        return this.videosService.create(this.userId(req), data);
     }
 
     @UseGuards(JwtAuthGuard)
     @Post('live/start')
-    @ApiOperation({ summary: 'Generate stream key and start live' })
+    @ApiOperation({ summary: 'Create a LiveKit room and broadcaster token' })
     async startLive(@Request() req: any, @Body() data: any) {
-        return this.videosService.startLive(req.user.userId, data);
+        return this.videosService.startLive(this.userId(req), data);
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Post('live/:id/token')
+    @ApiOperation({ summary: 'Get a scoped LiveKit token for a live viewer' })
+    async getLiveToken(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.getLiveToken(id, this.userId(req));
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Get('live/:id/metrics')
+    async getLiveMetrics(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.refreshLiveMetrics(id, this.userId(req));
     }
 
     @UseGuards(JwtAuthGuard)
     @Post('live/:id/end')
-    @ApiOperation({ summary: 'End a live stream' })
-    async endLive(@Param('id') id: string) {
-        return this.videosService.endLive(id);
+    @ApiOperation({ summary: 'End an owned LiveKit broadcast' })
+    async endLive(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.endLive(id, this.userId(req));
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Get(':id/comments')
+    async getComments(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.getVideoComments(id, this.userId(req));
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Post(':id/comments')
+    async addComment(@Param('id') id: string, @Request() req: any, @Body('content') content: string, @Body('parentId') parentId?: string) {
+        return this.videosService.addVideoComment(id, this.userId(req), content, parentId);
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Post(':id/share')
+    async share(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.shareVideo(id, this.userId(req));
     }
 
     @UseGuards(JwtAuthGuard)
     @Post(':id/like')
-    @ApiOperation({ summary: 'Like a video' })
-    async like(@Param('id') id: string) {
-        return this.videosService.like(id);
+    async like(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.like(id, this.userId(req));
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Post(':id/save')
+    async save(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.save(id, this.userId(req));
     }
 
     @UseGuards(JwtAuthGuard)
     @Post(':id/view')
-    @ApiOperation({ summary: 'Increment view count' })
     async view(@Param('id') id: string) {
         return this.videosService.view(id);
     }
 
-    // --- LIVE STUDIO ---
+    @UseGuards(JwtAuthGuard)
+    @Patch(':id')
+    async update(@Param('id') id: string, @Request() req: any, @Body() data: UpdateVideoDto) {
+        const video = await this.videosService.findOne(id, this.userId(req));
+        if (String(video.creatorId) !== this.userId(req)) throw new NotFoundException('Video not found');
+        return video.updateOne({ $set: data });
+    }
+
+    @UseGuards(JwtAuthGuard)
+    @Delete(':id')
+    async delete(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.deleteVideo(id, this.userId(req));
+    }
 
     @UseGuards(JwtAuthGuard)
     @Get('studio/scenes')
-    @ApiOperation({ summary: 'Get creator studio scenes' })
     async getScenes(@Request() req: any) {
-        return this.videosService.getStudioScenes(req.user.userId);
+        return this.videosService.getStudioScenes(this.userId(req));
     }
 
     @UseGuards(JwtAuthGuard)
     @Post('studio/scenes')
-    @ApiOperation({ summary: 'Save studio scenes changes' })
     async saveScenes(@Request() req: any, @Body() scenes: any[]) {
-        return this.videosService.saveStudioScenes(req.user.userId, scenes);
+        return this.videosService.saveStudioScenes(this.userId(req), scenes);
     }
 
     @UseGuards(JwtAuthGuard)
     @Post('studio/session/start')
-    @ApiOperation({ summary: 'Start a new studio session' })
     async startStudioSession(@Request() req: any, @Body() data: any) {
-        return this.videosService.startStudioSession(req.user.userId, data);
+        return this.videosService.startStudioSession(this.userId(req), data);
     }
 
     @UseGuards(JwtAuthGuard)
     @Post('studio/session/:id/end')
-    @ApiOperation({ summary: 'End an active studio session' })
-    async endStudioSession(@Param('id') id: string) {
-        return this.videosService.endStudioSession(id);
+    async endStudioSession(@Param('id') id: string, @Request() req: any) {
+        return this.videosService.endStudioSession(id, this.userId(req));
     }
 }

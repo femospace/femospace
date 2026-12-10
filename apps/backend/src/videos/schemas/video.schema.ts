@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Schema as MongooseSchema } from 'mongoose';
+import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 
 export type VideoDocument = Video & Document;
 
@@ -26,6 +26,12 @@ export class Video {
     @Prop({ default: 'public' })
     visibility: string;
 
+    @Prop({ type: [String], default: [] })
+    likes: string[];
+
+    @Prop({ type: [String], default: [] })
+    savedBy: string[];
+
     @Prop({ type: Object, default: { likes: 0, views: 0, shares: 0, comments: 0 } })
     metrics: {
         likes: number;
@@ -48,6 +54,12 @@ export class Video {
 
     @Prop({ default: false })
     isLive: boolean;
+
+    @Prop({ type: Types.ObjectId, ref: 'LiveStream', index: true })
+    liveStreamId?: Types.ObjectId;
+
+    @Prop({ type: Types.ObjectId, ref: 'Post', index: true })
+    postId?: Types.ObjectId;
 
     @Prop()
     duration?: number; // in seconds
