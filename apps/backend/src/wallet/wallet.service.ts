@@ -92,7 +92,6 @@ export class WalletService {
         if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Escrow amount must be positive');
 
         const session = await this.connection.startSession();
-        let createdEscrow: Escrow | null = null;
         try {
             await session.withTransaction(async () => {
                 const buyerObjectId = new Types.ObjectId(buyerId);
@@ -113,14 +112,14 @@ export class WalletService {
                     status: 'held',
                     releaseDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
                 }], { session });
-                createdEscrow = escrow;
                 await this.transactionModel.create([{
                     userId: buyerObjectId, type: 'escrow', amount, method: 'femo-wallet',
                     referenceId: orderId, description: 'Purchase held in escrow', status: 'completed',
                 }], { session });
             });
-            if (!createdEscrow) throw new BadRequestException('Escrow could not be created');
-            return createdEscrow;
+            const persistedEscrow = await this.escrowModel.findOne({ orderId: new Types.ObjectId(orderId), status: 'held' }).exec();
+            if (!persistedEscrow) throw new BadRequestException('Escrow could not be created');
+            return persistedEscrow;
         } finally {
             await session.endSession();
         }
