@@ -33,6 +33,9 @@ export class Transaction extends Document {
     })
     method: PaymentMethod;
 
+    @Prop({ unique: true, sparse: true })
+    externalTransactionId: string;
+
     @Prop()
     referenceId: string;
 
@@ -44,4 +47,4 @@ export class Transaction extends Document {
 }
 
 export const TransactionSchema = SchemaFactory.createForClass(Transaction);
-TransactionSchema.index({ 'metadata.stripeEventId': 1 }, { unique: true, sparse: true });
+TransactionSchema.index({ externalTransactionId: 1 }, { unique: true, sparse: true });
