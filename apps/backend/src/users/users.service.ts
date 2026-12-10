@@ -96,7 +96,7 @@ export class UsersService {
         const updates: Record<string, any> = { ...(updateData as Record<string, any>) };
         const bioValue = updates['profile.bio'] ?? updates.profile?.bio;
         if (typeof bioValue === 'string') {
-            const wordCount = bioValue.trim() ? bioValue.trim().split(/\\s+/).length : 0;
+            const wordCount = bioValue.trim() ? bioValue.trim().split(/\s+/).length : 0;
             if (wordCount > 120) throw new BadRequestException('Bio cannot exceed 120 words');
         }
         // Legal identity details originate from registration and are immutable after signup.
