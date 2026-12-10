@@ -51,7 +51,10 @@ export class KycService {
         const profile = await this.profileModel.findOne({ userId });
         if (!profile) throw new NotFoundException('KYC Profile not found');
 
-        if (![KYCStatus.APPROVED, KYCStatus.REJECTED, KYCStatus.REQUIRES_RESUBMISSION].includes(status)) {
+        if (status === KYCStatus.APPROVED) {
+            throw new ServiceUnavailableException('KYC approval is disabled until secure document storage, AML screening and liveness verification are configured');
+        }
+        if (![KYCStatus.REJECTED, KYCStatus.REQUIRES_RESUBMISSION].includes(status)) {
             throw new BadRequestException('Invalid KYC review decision');
         }
         profile.status = status;
