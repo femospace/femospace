@@ -56,7 +56,7 @@ export class VideosController {
         const [file] = await this.bucket.find({ _id: objectId }).toArray();
         if (!file) throw new NotFoundException('Media not found');
         const range = req.headers.range as string | undefined;
-        const contentType = file.metadata?.contentType || file.contentType || 'application/octet-stream';
+        const contentType = file.metadata?.contentType || 'application/octet-stream';
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Content-Type', contentType);
         res.setHeader('Cache-Control', 'public, max-age=86400');
