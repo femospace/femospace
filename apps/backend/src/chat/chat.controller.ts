@@ -4,7 +4,8 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ChatService } from './chat.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { diskStorage } from 'multer';
-import { extname, join } from 'path';
+import { extname } from 'path';
+import { randomBytes } from 'crypto';
 
 @ApiTags('Chat & AI')
 @ApiBearerAuth()
@@ -41,12 +42,17 @@ export class ChatController {
     @UseInterceptors(FileInterceptor('file', {
         storage: diskStorage({
             destination: './uploads/chat',
-            filename: (req, file, cb) => {
-                const randomName = Array(32).fill(null).map(() => (Math.round(Math.random() * 16)).toString(16)).join('');
-                return cb(null, `${randomName}${extname(file.originalname)}`);
+            filename: (_req, file, cb) => {
+                const extension = extname(file.originalname).toLowerCase();
+                return cb(null, `${randomBytes(16).toString('hex')}${extension}`);
             }
         }),
-        limits: { fileSize: 500 * 1024 * 1024 } // 500MB
+        limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+        fileFilter: (_req, file, cb) => {
+            const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp4', 'application/pdf']);
+            if (!allowed.has(file.mimetype)) return cb(new Error('Unsupported chat attachment type'), false);
+            cb(null, true);
+        }
     }))
     @ApiOperation({ summary: 'Upload file for chat' })
     async uploadFile(@UploadedFile() file: Express.Multer.File) {
