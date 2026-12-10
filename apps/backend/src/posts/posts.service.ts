@@ -6,7 +6,6 @@ import { Comment, CommentDocument } from './schemas/comment.schema';
 import { Reaction, ReactionDocument } from './schemas/reaction.schema';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UsersService } from '../users/users.service';
-import { Follows, FollowsDocument } from '../follows/schemas/follows.schema';
 import { FollowsService } from '../follows/follows.service';
 
 @Injectable()
@@ -196,8 +195,9 @@ export class PostsService {
         const filter: any = { visibility: 'public', status: 'published' };
         if (user?.isUnder18) filter.contentSafetyLevel = 'safe';
         if (mode === 'following') {
-            const edges = await this.followsModel.find({ followerId: new Types.ObjectId(requesterId) }).select('followingId').lean().exec();
-            filter.ownerId = { $in: [...edges.map(edge => edge.followingId), new Types.ObjectId(requesterId)] };
+            const edges = await this.followsService.getFollowing(requesterId, 1000, 0);
+            const followingIds = edges.map((edge: any) => edge.followingId?._id || edge.followingId).filter(Boolean);
+            filter.ownerId = { $in: [...followingIds, new Types.ObjectId(requesterId)] };
         }
         const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
         let query = this.postModel.find(filter);
@@ -207,6 +207,14 @@ export class PostsService {
         const posts = await query.skip((Math.max(page, 1) - 1) * safeLimit).limit(safeLimit)
             .populate({ path: 'ownerId', select: 'profile username roles', model: 'User' }).exec();
         return this.attachViewerState(posts, requesterId);
+    }
+
+    async getTrendingFeed(requesterId: string, page = 1, limit = 10) {
+        return this.getFeed(requesterId, page, limit, 'trending');
+    }
+
+    async getFollowingFeed(requesterId: string, page = 1, limit = 10) {
+        return this.getFeed(requesterId, page, limit, 'following');
     }
 
     async getPostsByUserId(ownerUserId: string, requesterId?: string) {
