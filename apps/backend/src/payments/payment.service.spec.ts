@@ -37,6 +37,14 @@ describe('PaymentService safety checks', () => {
             .rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
+    it('does not create Stripe checkout sessions without webhook verification', async () => {
+        const configured = new PaymentService(walletService, {
+            get: (key: string) => key === 'STRIPE_SECRET_KEY' ? 'sk_test_placeholder' : key === 'FRONTEND_URL' ? 'https://femospace.space' : undefined,
+        } as any);
+        await expect(configured.createStripeSession('user-id', 10))
+            .rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
     it('does not publish placeholder bank account details', () => {
         expect(() => service.getBankDetails()).toThrow(ServiceUnavailableException);
     });
