@@ -27,7 +27,7 @@ export class AuthService {
         const hash = await argon2.hash(createUserDto.password);
         const user = await this.usersService.create(createUserDto, hash);
 
-        const tokens = await this.getTokens(user._id.toString(), user.email);
+        const tokens = await this.getTokens(user._id.toString(), user.email, user.roles || ['user']);
         await this.updateRefreshToken(user._id.toString(), tokens.refresh_token);
 
         return {
@@ -79,7 +79,7 @@ export class AuthService {
             };
         }
 
-        const tokens = await this.getTokens(user._id.toString(), user.email);
+        const tokens = await this.getTokens(user._id.toString(), user.email, user.roles || ['user']);
 
         // Save session
         await this.securityService.createSession({
@@ -127,7 +127,7 @@ export class AuthService {
             throw new ForbiddenException('Invalid MFA code');
         }
 
-        const tokens = await this.getTokens(user._id.toString(), user.email);
+        const tokens = await this.getTokens(user._id.toString(), user.email, user.roles || ['user']);
 
         await this.securityService.createSession({
             userId: user._id.toString(),
@@ -170,7 +170,7 @@ export class AuthService {
             const rtMatches = await argon2.verify(user.security.refreshTokenHash, rt);
             if (!rtMatches) throw new ForbiddenException('Access Denied'); // Reuse detection implied here if hash is different
 
-            const tokens = await this.getTokens(user._id.toString(), user.email);
+            const tokens = await this.getTokens(user._id.toString(), user.email, user.roles || ['user']);
             await this.updateRefreshToken(user._id.toString(), tokens.refresh_token);
 
             return tokens;
@@ -184,17 +184,17 @@ export class AuthService {
         await this.usersService.update(userId, { 'security.refreshTokenHash': hash } as any);
     }
 
-    async getTokens(userId: string, email: string) {
+    async getTokens(userId: string, email: string, roles: string[] = ['user']) {
         const [at, rt] = await Promise.all([
             this.jwtService.signAsync(
-                { sub: userId, email },
+                { sub: userId, email, roles: Array.isArray(roles) ? roles : ['user'] },
                 {
                     secret: this.configService.get('JWT_ACCESS_SECRET'),
                     expiresIn: '15m',
                 },
             ),
             this.jwtService.signAsync(
-                { sub: userId, email },
+                { sub: userId, email, roles: Array.isArray(roles) ? roles : ['user'] },
                 {
                     secret: this.configService.get('JWT_REFRESH_SECRET'),
                     expiresIn: '7d',
@@ -445,7 +445,7 @@ export class AuthService {
         }
 
         // 10) Generate tokens
-        const tokens = await this.getTokens(user._id.toString(), user.email);
+        const tokens = await this.getTokens(user._id.toString(), user.email, user.roles || ['user']);
 
         // 11) Create session
         await this.securityService.createSession({
