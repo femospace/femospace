@@ -12,5 +12,8 @@
   },
   "devDependencies": {
     "vite-plugin-node-polyfills": "^0.25.0"
+  },
+  "overrides": {
+    "websocket-driver": "^0.8.3"
   }
 }
