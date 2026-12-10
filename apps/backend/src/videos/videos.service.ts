@@ -107,6 +107,9 @@ export class VideosService {
         const data = await Promise.all(videos.map(async (video: any) => {
             const creator = await this.usersService.findById(String(video.creatorId));
             const profile: any = (creator as any)?.profile || {};
+            const liveStream = video.type === 'live' && video.liveStreamId
+                ? await this.liveStreamModel.findById(video.liveStreamId).select('currentViewers').lean().exec()
+                : null;
             return {
                 ...video,
                 videoUrl: video.visibility === 'private' ? this.signedMediaUrl(video.url) : video.url,
@@ -125,7 +128,7 @@ export class VideosService {
                 commentsCount: video.metrics?.comments || 0,
                 sharesCount: video.metrics?.shares || 0,
                 views: video.metrics?.views || 0,
-                viewerCount: video.viewerCount || 0,
+                viewerCount: (liveStream as any)?.currentViewers || 0,
             };
         }));
         return { data, meta: { page: safePage, limit: safeLimit, total, hasMore: safePage * safeLimit < total } };
