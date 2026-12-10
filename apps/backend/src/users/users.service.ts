@@ -61,6 +61,24 @@ export class UsersService {
         }).exec();
     }
 
+    async findPublicByUsername(username: string): Promise<Record<string, any> | null> {
+        const normalized = username.trim().replace(/^@/, '').toLowerCase();
+        const user = await this.userModel.findOne({
+            $or: [{ username: normalized }, { username: `@${normalized}` }],
+        }).select('-passwordHash -email -publicEmail -phoneNumber -phone -security').lean().exec() as any;
+        if (!user) return null;
+        const visibility = user.profile?.fieldVisibility || {};
+        for (const field of ['femoMail', 'birthday', 'gender', 'country', 'city', 'bio', 'skills', 'socials']) {
+            if (visibility[field] === false) {
+                if (field === 'femoMail') delete user.femoMail;
+                else if (user.profile) delete user.profile[field];
+            }
+        }
+        if (visibility.website === false) delete user.website;
+        if (user.profile) delete user.profile.fieldVisibility;
+        return user;
+    }
+
     async findByIdentifier(
         filter: { femoId: number } | { femoMail: string },
     ): Promise<UserDocument | null> {
