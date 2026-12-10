@@ -60,7 +60,7 @@ export class VideosService {
             iss: apiKey, sub: 'femospace-server', nbf: now - 5, exp: now + 60,
             video: { roomCreate: Boolean(permissions.roomCreate), roomAdmin: Boolean(permissions.roomAdmin), ...(permissions.roomAdmin ? { room: roomName } : {}) },
         }, apiSecret);
-        const httpUrl = url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:').replace(/\\/$/, '');
+        const httpUrl = url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
         const response = await fetch(httpUrl + '/twirp/livekit.RoomService/' + method, {
             method: 'POST',
             headers: { Authorization: 'Bearer ' + apiToken, 'Content-Type': 'application/json' },
