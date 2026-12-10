@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Req, UseGuards, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, UseGuards, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { WalletService } from './wallet.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -46,20 +46,8 @@ export class WalletController {
     }
 
     @Post('withdraw')
-    async requestWithdrawal(@Req() req: any, @Body() body: { amount: number; method: string; details: any }) {
-        if (!Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 5000) throw new BadRequestException('Invalid withdrawal amount');
-        if (!['bank-transfer', 'paypal', 'payoneer', 'skrill'].includes(body.method)) throw new BadRequestException('Unsupported withdrawal method');
-        if (!body.details || typeof body.details !== 'object' || Array.isArray(body.details)) throw new BadRequestException('Withdrawal details are required');
-        return await this.walletService.recordTransaction(
-            req.user.userId,
-            'withdraw',
-            body.amount,
-            body.method as any,
-            '',
-            `Withdrawal request via ${body.method}`,
-            body.details,
-            'pending'
-        );
+    async requestWithdrawal() {
+        throw new ServiceUnavailableException('Withdrawals are disabled until a secure payout provider and admin approval workflow are configured');
     }
 
     @Post('escrow/release')
