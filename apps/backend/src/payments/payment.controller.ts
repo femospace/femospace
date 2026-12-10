@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Req, UseGuards, Param, Query, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, UseGuards, Param, BadRequestException, RawBodyRequest } from '@nestjs/common';
+import { Request } from 'express';
 import { PaymentService } from './payment.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -15,12 +16,12 @@ export class PaymentController {
     @Get('methods')
     async getSupportedMethods() {
         return [
-            { id: 'paypal', name: 'PayPal', icon: 'paypal', enabled: true },
-            { id: 'binance', name: 'Binance Crypto', icon: 'bitcoin', enabled: true },
-            { id: 'stripe', name: 'Visa / Mastercard', icon: 'credit-card', enabled: true },
-            { id: 'skrill', name: 'Skrill', icon: 'wallet', enabled: true },
-            { id: 'bank-transfer', name: 'Direct Bank Transfer', icon: 'bank', enabled: true },
-            { id: 'payoneer', name: 'Payoneer', icon: 'check-circle', enabled: true },
+            { id: 'stripe', name: 'Visa / Mastercard', icon: 'credit-card', enabled: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET) },
+            { id: 'bank-transfer', name: 'Direct Bank Transfer', icon: 'bank', enabled: Boolean(process.env.BANK_NAME && process.env.BANK_ACCOUNT_NAME && process.env.BANK_ACCOUNT_NUMBER), manualVerification: true },
+            { id: 'paypal', name: 'PayPal', icon: 'paypal', enabled: false },
+            { id: 'binance', name: 'Binance Crypto', icon: 'bitcoin', enabled: false },
+            { id: 'skrill', name: 'Skrill', icon: 'wallet', enabled: false },
+            { id: 'payoneer', name: 'Payoneer', icon: 'check-circle', enabled: false },
         ];
     }
 
@@ -41,8 +42,8 @@ export class PaymentController {
      * Unified Webhook endpoint for all providers.
      * In a real system, you'd use raw body for signature verification.
      */
-    @Post('webhook/:provider')
-    async handleProviderWebhook(@Param('provider') provider: string, @Body() payload: any) {
-        return this.paymentService.handleWebhook(provider, payload);
+    @Post('webhook/stripe')
+    async handleStripeWebhook(@Req() req: RawBodyRequest<Request>) {
+        return this.paymentService.handleStripeWebhook(req.rawBody, req.headers['stripe-signature'] as string);
     }
 }
