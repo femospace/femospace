@@ -185,7 +185,7 @@ export class VideosService implements OnModuleInit {
         await stream.save();
 
         await this.videoModel.findOneAndUpdate(
-            { creatorId: stream.userId, type: 'live', isLive: true },
+            { creatorId: stream.userId.toString(), type: 'live', isLive: true },
             { isLive: false }
         );
 
