@@ -54,7 +54,7 @@ export class VideosService {
 
         const data = await Promise.all(videos.map(async (video: any) => {
             const creator = await this.usersService.findById(String(video.creatorId));
-            const profile = creator?.profile || {};
+            const profile: any = (creator as any)?.profile || {};
             return {
                 ...video,
                 videoUrl: video.url,
@@ -63,8 +63,8 @@ export class VideosService {
                     username: creator?.username || 'creator',
                     firstName: profile.firstName || '',
                     lastName: profile.lastName || '',
-                    avatarUrl: profile.avatarUrl || creator?.avatarUrl || '',
-                    isVerified: Boolean(creator?.isVerified),
+                    avatarUrl: profile.avatarUrl || (creator as any)?.avatarUrl || '',
+                    isVerified: Boolean((creator as any)?.isVerified),
                 },
                 likes: [],
                 commentsCount: video.metrics?.comments || 0,
