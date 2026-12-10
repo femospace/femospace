@@ -5,6 +5,8 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { SubmitLevel1Dto, SubmitLivenessDto } from './dto/kyc.dto';
 import { KYCDocumentType } from './schemas/kyc-document.schema';
 import { KYCStatus } from './schemas/kyc-profile.schema';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { RolesGuard } from '../auth/guards/roles.guard';
 
 @Controller('kyc')
 @UseGuards(JwtAuthGuard)
@@ -40,12 +42,15 @@ export class KycController {
 
     // Admin Endpoints
     @Get('admin/pending')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
     getPendingReviews(@Request() req: any) {
-        // Role check would be here
         return this.kycService.getPendingReviews();
     }
 
     @Put('admin/review/:userId')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
     reviewProfile(
         @Request() req: any,
         @Param('userId') userId: string,
