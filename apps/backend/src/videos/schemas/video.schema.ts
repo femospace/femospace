@@ -26,6 +26,12 @@ export class Video {
     @Prop({ default: 'public' })
     visibility: string;
 
+    @Prop({ type: [String], default: [] })
+    likes: string[];
+
+    @Prop({ type: [String], default: [] })
+    savedBy: string[];
+
     @Prop({ type: Object, default: { likes: 0, views: 0, shares: 0, comments: 0 } })
     metrics: {
         likes: number;
