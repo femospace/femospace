@@ -17,7 +17,7 @@ async function bootstrap() {
     }
   });
 
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create(AppModule, { rawBody: true, bodyParser: false });
 
   app.useGlobalPipes(new ValidationPipe({
     whitelist: true,
@@ -26,6 +26,9 @@ async function bootstrap() {
   }));
 
   const expressInstance = app.getHttpAdapter().getInstance();
+  // Profile metadata is small; images use multipart upload routes and are not sent in JSON.
+  expressInstance.use(express.json({ limit: '2mb' }));
+  expressInstance.use(express.urlencoded({ extended: true, limit: '2mb' }));
   expressInstance.use(cookieParser());
   expressInstance.use(helmet({
     crossOriginResourcePolicy: false, // Allow local images to be loaded
