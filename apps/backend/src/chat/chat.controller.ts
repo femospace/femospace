@@ -27,8 +27,8 @@ export class ChatController {
 
     @Get(':id/messages')
     @ApiOperation({ summary: 'Get messages for a specific chat' })
-    async getMessages(@Param('id') id: string, @Query('limit') limit?: number) {
-        return this.chatService.getMessages(id, limit);
+    async getMessages(@Request() req: any, @Param('id') id: string, @Query('limit') limit?: number) {
+        return this.chatService.getMessages(req.user.id || req.user.sub, id, limit);
     }
 
     @Post(':id/seen')
