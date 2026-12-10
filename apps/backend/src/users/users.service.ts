@@ -94,6 +94,11 @@ export class UsersService {
 
     async update(id: string, updateData: Partial<User>): Promise<UserDocument | null> {
         const updates: Record<string, any> = { ...(updateData as Record<string, any>) };
+        const bioValue = updates['profile.bio'] ?? updates.profile?.bio;
+        if (typeof bioValue === 'string') {
+            const wordCount = bioValue.trim() ? bioValue.trim().split(/\s+/).length : 0;
+            if (wordCount > 120) throw new BadRequestException('Bio cannot exceed 120 words');
+        }
         // Legal identity details originate from registration and are immutable after signup.
         for (const key of ['femoId', 'femoMail', 'email', 'profile.firstName', 'profile.lastName', 'profile.birthday', 'profile.gender', 'profile.country']) {
             delete updates[key];
