@@ -29,7 +29,7 @@ export class VideosController {
     }
 
     private verifyMediaAccess(fileId: string, access?: string) {
-        const secret = process.env.JWT_SECRET;
+        const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
         if (!secret || !access) return false;
         const [expiresText, supplied] = access.split('.');
         const expires = Number(expiresText);
