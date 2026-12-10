@@ -7,17 +7,13 @@ import {
     Post,
     UseGuards,
     Req,
-    UseInterceptors,
-    UploadedFile,
 } from '@nestjs/common';
 import { AIService } from './ai.service';
 import { CreateAIConversationDto } from './dto/create-conversation.dto';
 import { SendAIMessageDto } from './dto/send-message.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard'; // Adjust path if needed
 
-import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { extname } from 'path';
+import { ServiceUnavailableException } from '@nestjs/common';
 
 @Controller('ai')
 @UseGuards(JwtAuthGuard)
@@ -55,24 +51,7 @@ export class AIController {
     }
 
     @Post('upload')
-    @UseInterceptors(FileInterceptor('file', {
-        storage: diskStorage({
-            destination: './uploads/ai',
-            filename: (req, file, cb) => {
-                const randomName = Array(32).fill(null).map(() => Math.round(Math.random() * 16).toString(16)).join('');
-                return cb(null, `${randomName}${extname(file.originalname)}`);
-            },
-        }),
-    }))
-    async uploadFile(@Req() req: any, @UploadedFile() file: any) {
-        const userId = req.user.userId || req.user.id;
-        // Process file (e.g. read content, summarize)
-        // mock return
-        return {
-            url: `${process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL || 'https://femospace.onrender.com'}/uploads/ai/${file.filename}`,
-            originalName: file.originalname,
-            mimetype: file.mimetype,
-            size: file.size
-        };
+    async uploadFile() {
+        throw new ServiceUnavailableException('AI file attachments are disabled until private object storage, malware scanning, and file extraction are configured');
     }
 }
