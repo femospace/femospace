@@ -237,7 +237,7 @@ export class WalletService {
         const session = await this.connection.startSession();
         try {
             await session.withTransaction(async () => {
-                const existing = await this.transactionModel.findOne({ 'metadata.stripeEventId': stripeEventId }).session(session);
+                const existing = await this.transactionModel.findOne({ externalTransactionId: stripeEventId }).session(session);
                 if (existing) return;
                 await this.walletModel.findOneAndUpdate(
                     { userId: new Types.ObjectId(userId) },
@@ -249,6 +249,7 @@ export class WalletService {
                     type: 'deposit',
                     amount,
                     method: 'stripe',
+                    externalTransactionId: stripeEventId,
                     referenceId: `stripe:${sessionId}`,
                     description: 'Verified Stripe wallet deposit',
                     status: 'completed',
