@@ -204,9 +204,7 @@ export class VideosController {
     async update(@Param('id') id: string, @Request() req: any, @Body() data: UpdateVideoDto) {
         await this.assertMediaFileOwner((data as any).url, this.userId(req));
         await this.assertMediaFileOwner((data as any).thumbnailUrl, this.userId(req));
-        const video = await this.videosService.findOne(id, this.userId(req));
-        if (String(video.creatorId) !== this.userId(req)) throw new NotFoundException('Video not found');
-        return video.updateOne({ $set: data });
+        return this.videosService.updateVideo(id, this.userId(req), data);
     }
 
     @UseGuards(JwtAuthGuard)
