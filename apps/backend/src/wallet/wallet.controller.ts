@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Req, UseGuards, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, UseGuards, BadRequestException } from '@nestjs/common';
 import { WalletService } from './wallet.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -19,7 +19,9 @@ export class WalletController {
 
     @Post('deposit')
     async depositFunds(@Req() req: any, @Body() body: { amount: number; method: string; referenceId?: string }) {
-        return await this.walletService.deposit(req.user.userId, body.amount, body.method as any, body.referenceId);
+        if (!Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 5000) throw new BadRequestException('Deposit amount must be between 0 and 5000 USD');
+        if (body.method !== 'bank-transfer') throw new BadRequestException('This payment method is not enabled for direct wallet deposits');
+        return await this.walletService.deposit(req.user.userId, body.amount, 'bank-transfer', body.referenceId);
     }
 
     /**
@@ -28,7 +30,9 @@ export class WalletController {
      */
     @Post('bank-transfer/proof')
     async submitBankTransferProof(@Req() req: any, @Body() body: { amount: number; proofUrl: string; reference: string }) {
-        // Record as PENDING deposit for admin to approve later
+        if (!Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 5000) throw new BadRequestException('Invalid deposit amount');
+        if (typeof body.proofUrl !== 'string' || !/^https:\/\//i.test(body.proofUrl) || body.proofUrl.length > 2048) throw new BadRequestException('A valid HTTPS proof URL is required');
+        if (typeof body.reference !== 'string' || body.reference.trim().length < 3 || body.reference.length > 120) throw new BadRequestException('A valid bank reference is required');
         return await this.walletService.recordTransaction(
             req.user.userId,
             'deposit',
@@ -43,7 +47,9 @@ export class WalletController {
 
     @Post('withdraw')
     async requestWithdrawal(@Req() req: any, @Body() body: { amount: number; method: string; details: any }) {
-        // Basic withdrawal registration
+        if (!Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 5000) throw new BadRequestException('Invalid withdrawal amount');
+        if (!['bank-transfer', 'paypal', 'payoneer', 'skrill'].includes(body.method)) throw new BadRequestException('Unsupported withdrawal method');
+        if (!body.details || typeof body.details !== 'object' || Array.isArray(body.details)) throw new BadRequestException('Withdrawal details are required');
         return await this.walletService.recordTransaction(
             req.user.userId,
             'withdraw',
@@ -58,8 +64,7 @@ export class WalletController {
 
     @Post('escrow/release')
     async manuallyReleaseEscrow(@Req() req: any, @Body() body: { orderId: string }) {
-        // Only buyer can release funds manually (standard marketplace pattern)
-        await this.walletService.releaseEscrow(body.orderId);
+        await this.walletService.releaseEscrow(body.orderId, req.user.userId);
         return { success: true, message: 'Funds released to seller' };
     }
 }
