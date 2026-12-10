@@ -117,7 +117,7 @@ export class UsersController {
 
     @Get(':username/full')
     async getProfile(@Param('username') username: string) {
-        const user = await this.usersService.findByUsername(username);
+        const user = await this.usersService.findPublicByUsername(username);
         if (!user) throw new NotFoundException('Profile not found');
         return user;
     }
