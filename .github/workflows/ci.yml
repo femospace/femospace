@@ -59,7 +59,7 @@ jobs:
       - name: Apply compatible monorepo dependency fixes
         run: npm audit fix --package-lock-only || true
       - name: Install the exact monorepo lockfile
-        run: npm ci
+        run: npm ci --legacy-peer-deps
       - name: Report remaining monorepo vulnerabilities
         run: |
           npm audit --json > monorepo-audit.json || true
