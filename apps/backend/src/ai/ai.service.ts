@@ -44,7 +44,9 @@ export class AIService {
         return this.conversationModel.find({ userId }).sort({ updatedAt: -1 }).exec();
     }
 
-    async getMessages(conversationId: string): Promise<AIMessage[]> {
+    async getMessages(userId: string, conversationId: string): Promise<AIMessage[]> {
+        const conversation = await this.conversationModel.findOne({ _id: conversationId, userId }).select('_id').exec();
+        if (!conversation) throw new NotFoundException('Conversation not found or access denied');
         return this.messageModel.find({ conversationId }).sort({ createdAt: 1 }).exec();
     }
 
