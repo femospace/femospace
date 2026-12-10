@@ -5,7 +5,7 @@ import { Video, VideoDocument } from './schemas/video.schema';
 import { LiveStream, LiveStreamDocument } from './schemas/live-stream.schema';
 import { StudioScene, StudioSceneDocument, StudioSession, StudioSessionDocument } from './schemas/studio.schema';
 import { UsersService } from '../users/users.service';
-import { CreateVideoDto, VideoQueryDto } from './dto/video.dto';
+import { CreateVideoDto, UpdateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { v4 as uuidv4 } from 'uuid';
 import { createHmac } from 'crypto';
 import { PostsService } from '../posts/posts.service';
@@ -220,7 +220,7 @@ export class VideosService {
             stream.totalViews = (stream.totalViews || 0) + 1;
             await stream.save();
         }
-        return { streamId, roomName: stream.roomName, title: stream.title, ...credentials };
+        return { streamId, videoId: String(stream.videoId || ''), roomName: stream.roomName, title: stream.title, ...credentials };
     }
 
     async refreshLiveMetrics(streamId: string, requesterId: string) {
@@ -269,8 +269,7 @@ export class VideosService {
     }
 
     async like(id: string, userId: string) {
-        const video = await this.videoModel.findById(id).exec();
-        if (!video) throw new NotFoundException('Video not found');
+        const video = await this.findOne(id, userId);
         const alreadyLiked = (video.likes || []).some((item: any) => String(item) === userId);
         if (alreadyLiked) {
             await this.videoModel.findByIdAndUpdate(id, { $pull: { likes: userId }, $inc: { 'metrics.likes': -1 } });
@@ -281,14 +280,14 @@ export class VideosService {
     }
 
     async save(id: string, userId: string) {
-        const video = await this.videoModel.findById(id).exec();
-        if (!video) throw new NotFoundException('Video not found');
+        const video = await this.findOne(id, userId);
         const alreadySaved = (video.savedBy || []).some((item: any) => String(item) === userId);
         await this.videoModel.findByIdAndUpdate(id, alreadySaved ? { $pull: { savedBy: userId } } : { $addToSet: { savedBy: userId } });
         return { saved: !alreadySaved };
     }
 
-    async view(id: string) {
+    async view(id: string, userId: string) {
+        await this.findOne(id, userId);
         return this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.views': 1 } }, { new: true });
     }
 
@@ -310,6 +309,7 @@ export class VideosService {
 
     async shareVideo(id: string, userId: string) {
         const video = await this.findOne(id, userId);
+        if (video.visibility === 'private') throw new ForbiddenException('Private videos cannot be shared publicly.');
         await this.postsService.create(userId, {
             ownerType: 'user', ownerId: userId, type: 'video',
             content: 'Shared a video: ' + video.title,
@@ -321,11 +321,30 @@ export class VideosService {
         return { success: true };
     }
 
+    async updateVideo(id: string, userId: string, data: UpdateVideoDto) {
+        const video = await this.findOne(id, userId);
+        if (String(video.creatorId) !== userId) throw new ForbiddenException('You can only edit your own videos');
+        const update: any = {};
+        for (const field of ['title', 'description', 'thumbnailUrl', 'tags', 'visibility', 'category']) {
+            if ((data as any)[field] !== undefined) update[field] = (data as any)[field];
+        }
+        if (update.title !== undefined && !String(update.title).trim()) throw new BadRequestException('Video title cannot be empty');
+        await this.videoModel.findByIdAndUpdate(id, { $set: update });
+        if (video.postId) {
+            await this.postsService.updateVideoPost(userId, String(video.postId), {
+                content: (update.description !== undefined ? update.description : video.description) || (update.title !== undefined ? update.title : video.title),
+                visibility: update.visibility || video.visibility,
+                media: [{ url: video.url, type: 'video', thumbnailUrl: update.thumbnailUrl || video.thumbnailUrl || video.url }],
+            });
+        }
+        return this.videoModel.findById(id).exec();
+    }
     async deleteVideo(id: string, userId: string) {
         const video = await this.videoModel.findById(id).exec();
         if (!video) throw new NotFoundException('Video not found');
         if (String(video.creatorId) !== userId) throw new ForbiddenException('You can only delete your own videos');
         if (video.type === 'live' && video.isLive) throw new BadRequestException('End the live stream before deleting it');
+        if (video.postId) await this.postsService.delete(userId, String(video.postId));
         await video.deleteOne();
         return { success: true };
     }
