@@ -55,7 +55,7 @@ export class UsersController {
     @UseInterceptors(
         FileInterceptor('file', {
             storage: memoryStorage(),
-            limits: { fileSize: 5 * 1024 * 1024 },
+            limits: { fileSize: 4 * 1024 * 1024 },
             fileFilter: (req, file, cb) => {
                 if (!file.mimetype?.startsWith('image/')) return cb(new BadRequestException('Only image files are allowed'), false);
                 cb(null, true);
@@ -98,6 +98,14 @@ export class UsersController {
         const user = await this.usersService.update(userId, updateData);
         if (!user) throw new NotFoundException('User not found');
         return { success: true, data: user };
+    }
+
+    @Get('username-available/:username')
+    @UseGuards(JwtAuthGuard)
+    async checkUsername(@Req() req: any, @Param('username') username: string) {
+        const userId = req.user.userId || req.user.sub || req.user.id;
+        const available = await this.usersService.isUsernameAvailable(username, userId);
+        return { success: true, available };
     }
 
     @Get('profile/:username')
