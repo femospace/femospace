@@ -1,4 +1,4 @@
-import { Injectable, ConflictException } from '@nestjs/common';
+import { Injectable, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User, UserDocument } from './schemas/user.schema';
@@ -68,7 +68,20 @@ export class UsersService {
     }
 
     async update(id: string, updateData: Partial<User>): Promise<UserDocument | null> {
-        return this.userModel.findByIdAndUpdate(id, updateData, { new: true }).exec();
+        const updates: Record<string, any> = { ...(updateData as Record<string, any>) };
+        if (typeof updates.username === 'string') {
+            const username = updates.username.trim().replace(/^@/, '').toLowerCase();
+            if (!/^[a-z0-9_]{3,30}$/.test(username)) {
+                throw new BadRequestException('Username must be 3–30 characters and contain only letters, numbers or underscores');
+            }
+            const existing = await this.userModel.findOne({
+                _id: { $ne: id },
+                $or: [{ username }, { username: `@${username}` }],
+            }).select('_id').lean().exec();
+            if (existing) throw new ConflictException('Username is already taken');
+            updates.username = username;
+        }
+        return this.userModel.findByIdAndUpdate(id, { $set: updates }, { new: true, runValidators: true }).exec();
     }
 
     private generateHandle(dto: CreateUserDto): string {
