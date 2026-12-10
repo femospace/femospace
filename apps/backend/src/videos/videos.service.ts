@@ -1,17 +1,19 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, ForbiddenException, NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { Video, VideoDocument } from './schemas/video.schema';
 import { LiveStream, LiveStreamDocument } from './schemas/live-stream.schema';
 import { StudioScene, StudioSceneDocument, StudioSession, StudioSessionDocument } from './schemas/studio.schema';
 import { UsersService } from '../users/users.service';
-import { ForbiddenException, NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { CreateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { v4 as uuidv4 } from 'uuid';
 import { PostsService } from '../posts/posts.service';
 
 @Injectable()
 export class VideosService {
+    private roomService?: RoomServiceClient;
+
     constructor(
         @InjectModel(Video.name) private videoModel: Model<VideoDocument>,
         @InjectModel(LiveStream.name) private liveStreamModel: Model<LiveStreamDocument>,
@@ -19,7 +21,40 @@ export class VideosService {
         @InjectModel(StudioSession.name) private studioSessionModel: Model<StudioSessionDocument>,
         private usersService: UsersService,
         private postsService: PostsService,
-    ) { }
+    ) {
+        const { url, apiKey, apiSecret } = this.liveKitConfig();
+        if (url && apiKey && apiSecret) {
+            const httpUrl = url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
+            this.roomService = new RoomServiceClient(httpUrl, apiKey, apiSecret);
+        }
+    }
+
+    private liveKitConfig() {
+        return {
+            url: process.env.LIVEKIT_URL,
+            apiKey: process.env.LIVEKIT_API_KEY,
+            apiSecret: process.env.LIVEKIT_API_SECRET,
+        };
+    }
+
+    private async createLiveKitToken(roomName: string, userId: string, canPublish: boolean) {
+        const { url, apiKey, apiSecret } = this.liveKitConfig();
+        if (!url || !apiKey || !apiSecret) {
+            throw new ServiceUnavailableException('Live streaming is temporarily unavailable because LiveKit is not configured.');
+        }
+        const token = new AccessToken(apiKey, apiSecret, {
+            identity: userId,
+            ttl: '2h',
+        });
+        token.addGrant({
+            roomJoin: true,
+            room: roomName,
+            canPublish,
+            canSubscribe: true,
+            canPublishData: true,
+        });
+        return { serverUrl: url, token: await token.toJwt() };
+    }
 
     async findAll(requesterId: string, queryDto: VideoQueryDto) {
         const { type, page = 1, limit = 10, search, tags, trending } = queryDto;
@@ -27,31 +62,23 @@ export class VideosService {
         const isMinor = user?.isUnder18 || false;
         const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
         const safePage = Math.max(Number(page) || 1, 1);
-
-        const query: any = {
-            $or: [{ visibility: 'public' }, { creatorId: requesterId }],
-        };
+        const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }] };
         if (type) query.type = type;
         if (type === 'live') query.isLive = true;
         if (isMinor) query.contentSafetyLevel = 'safe';
         if (search) {
             query.$and = [
                 { $or: [{ visibility: 'public' }, { creatorId: requesterId }] },
-                { $or: [
-                    { title: { $regex: search, $options: 'i' } },
-                    { description: { $regex: search, $options: 'i' } },
-                ] },
+                { $or: [{ title: { $regex: search, $options: 'i' } }, { description: { $regex: search, $options: 'i' } }] },
             ];
             delete query.$or;
         }
         if (tags?.length) query.tags = { $in: tags };
-
         const sort: any = trending ? { 'metrics.views': -1 } : { createdAt: -1 };
         const [videos, total] = await Promise.all([
             this.videoModel.find(query).sort(sort).skip((safePage - 1) * safeLimit).limit(safeLimit).lean().exec(),
             this.videoModel.countDocuments(query),
         ]);
-
         const data = await Promise.all(videos.map(async (video: any) => {
             const creator = await this.usersService.findById(String(video.creatorId));
             const profile: any = (creator as any)?.profile || {};
@@ -66,48 +93,36 @@ export class VideosService {
                     avatarUrl: profile.avatarUrl || (creator as any)?.avatarUrl || '',
                     isVerified: Boolean((creator as any)?.isVerified),
                 },
-                likes: [],
+                likes: (video.likes || []).map((id: any) => String(id)),
+                isLiked: (video.likes || []).some((id: any) => String(id) === requesterId),
+                isSaved: (video.savedBy || []).some((id: any) => String(id) === requesterId),
                 commentsCount: video.metrics?.comments || 0,
                 sharesCount: video.metrics?.shares || 0,
                 views: video.metrics?.views || 0,
                 viewerCount: video.viewerCount || 0,
             };
         }));
-
         return { data, meta: { page: safePage, limit: safeLimit, total, hasMore: safePage * safeLimit < total } };
     }
 
     async create(creatorId: string, data: CreateVideoDto) {
         const user = await this.usersService.findById(creatorId);
         if (!user) throw new NotFoundException('User not found');
-
         const safetyLevel = this.analyzeContent(data);
-
-        if (user.isUnder18 && safetyLevel === 'restricted') {
-            throw new ForbiddenException('This content is not allowed for your age');
-        }
-
+        if (user.isUnder18 && safetyLevel === 'restricted') throw new ForbiddenException('This content is not allowed for your age');
         const newVideo = new this.videoModel({
-            ...data,
-            url: data.url,
-            creatorId,
+            ...data, url: data.url, creatorId,
             metrics: { likes: 0, views: 0, shares: 0, comments: 0 },
-            contentSafetyLevel: safetyLevel,
+            likes: [], savedBy: [], contentSafetyLevel: safetyLevel,
         });
         const savedVideo = await newVideo.save();
         try {
             await this.postsService.create(creatorId, {
-                ownerType: 'user',
-                ownerId: creatorId,
+                ownerType: 'user', ownerId: creatorId,
                 type: data.type === 'reel' ? 'reel' : 'video',
                 content: data.description || data.title,
-                visibility: data.visibility || 'public',
-                status: 'published',
-                media: [{
-                    url: data.url,
-                    type: 'video',
-                    thumbnailUrl: data.thumbnailUrl || data.url,
-                }],
+                visibility: data.visibility || 'public', status: 'published',
+                media: [{ url: data.url, type: 'video', thumbnailUrl: data.thumbnailUrl || data.url }],
             } as any);
         } catch (error) {
             await this.videoModel.findByIdAndDelete(savedVideo._id);
@@ -116,132 +131,170 @@ export class VideosService {
         return savedVideo;
     }
 
-    async startLive(_userId: string, _data: any) {
-        throw new ServiceUnavailableException(
-            'Real-time broadcasting is not connected yet. Configure a LiveKit project (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) before starting a public live stream.',
-        );
+    async startLive(userId: string, data: any) {
+        const user = await this.usersService.findById(userId);
+        if (!user) throw new NotFoundException('User not found');
+        if (!String(data?.title || '').trim()) throw new BadRequestException('A stream title is required');
+        if (!this.roomService) throw new ServiceUnavailableException('Live streaming is not configured on the server.');
+        const roomName = `femo-live-${uuidv4()}`;
+        const room = await this.roomService.createRoom({ name: roomName, emptyTimeout: 300, maxParticipants: 100 });
+        try {
+            const video = await new this.videoModel({
+                title: String(data.title).trim().slice(0, 120),
+                description: String(data.description || '').slice(0, 2000),
+                url: roomName,
+                thumbnailUrl: data.thumbnailUrl,
+                creatorId: userId,
+                type: 'live',
+                visibility: ['public', 'private', 'unlisted'].includes(data.visibility) ? data.visibility : 'public',
+                isLive: true,
+                likes: [],
+                savedBy: [],
+                metrics: { likes: 0, views: 0, shares: 0, comments: 0 },
+                contentSafetyLevel: 'safe',
+            }).save();
+            const stream = await new this.liveStreamModel({
+                userId,
+                title: video.title,
+                description: video.description,
+                streamKey: uuidv4(),
+                roomName,
+                streamUrl: roomName,
+                status: 'live',
+                startedAt: new Date(),
+                saveAsVideo: Boolean(data.saveAsVideo),
+                visibility: video.visibility,
+                videoId: video._id,
+            }).save();
+            const credentials = await this.createLiveKitToken(roomName, userId, true);
+            return { streamId: String(stream._id), videoId: String(video._id), roomName, ...credentials };
+        } catch (error) {
+            await this.roomService.deleteRoom(roomName).catch(() => undefined);
+            throw error;
+        }
     }
 
-    async endLive(streamId: string) {
-        const stream = await this.liveStreamModel.findById(streamId);
+    async getLiveToken(streamId: string, userId: string) {
+        const stream = await this.liveStreamModel.findById(streamId).exec();
+        if (!stream || stream.status !== 'live' || !stream.roomName) throw new NotFoundException('Live stream is not available');
+        if (stream.visibility === 'private' && String(stream.userId) !== userId) throw new ForbiddenException('This live stream is private');
+        const credentials = await this.createLiveKitToken(stream.roomName, userId, String(stream.userId) === userId);
+        if (String(stream.userId) !== userId) {
+            stream.totalViews = (stream.totalViews || 0) + 1;
+            await stream.save();
+        }
+        return { streamId, roomName: stream.roomName, title: stream.title, ...credentials };
+    }
+
+    async refreshLiveMetrics(streamId: string, requesterId: string) {
+        const stream = await this.liveStreamModel.findById(streamId).exec();
         if (!stream) throw new NotFoundException('Stream not found');
-
-        stream.status = 'ended';
-        stream.endedAt = new Date();
+        if (String(stream.userId) !== requesterId) throw new ForbiddenException('Only the broadcaster can view stream analytics');
+        if (!this.roomService || !stream.roomName) return { currentViewers: 0 };
+        const participants = await this.roomService.listParticipants(stream.roomName);
+        const currentViewers = Math.max(0, participants.length - 1);
+        stream.currentViewers = currentViewers;
+        stream.peakViewers = Math.max(stream.peakViewers || 0, currentViewers);
         await stream.save();
+        return { currentViewers, peakViewers: stream.peakViewers, totalViews: stream.totalViews };
+    }
 
-        await this.videoModel.findOneAndUpdate(
-            { creatorId: stream.userId.toString(), type: 'live', isLive: true },
-            { isLive: false }
-        );
-
-        return { success: true };
+    async endLive(streamId: string, requesterId: string) {
+        const stream = await this.liveStreamModel.findById(streamId).exec();
+        if (!stream) throw new NotFoundException('Stream not found');
+        if (String(stream.userId) !== requesterId) throw new ForbiddenException('Only the broadcaster can end this stream');
+        if (stream.status !== 'ended') {
+            if (this.roomService && stream.roomName) await this.roomService.deleteRoom(stream.roomName).catch(() => undefined);
+            stream.status = 'ended';
+            stream.endedAt = new Date();
+            stream.currentViewers = 0;
+            await stream.save();
+            if (stream.videoId) await this.videoModel.findByIdAndUpdate(stream.videoId, { isLive: false });
+        }
+        return { success: true, streamId };
     }
 
     private analyzeContent(data: any): 'safe' | 'restricted' {
-        // MOCK ANALYSIS
-        const title = data.title || '';
-        const desc = data.description || '';
-        const tags = data.tags || [];
-        const contentStr = (title + ' ' + desc + ' ' + tags.join(' ')).toLowerCase();
-
-        const restrictedKeywords = ['adult', 'nsfw', 'porn', 'sexy', 'violence', 'blood', 'gamble'];
-        const isRestricted = restrictedKeywords.some(keyword => contentStr.includes(keyword));
-
-        return isRestricted ? 'restricted' : 'safe';
+        const contentStr = ((data.title || '') + ' ' + (data.description || '') + ' ' + (data.tags || []).join(' ')).toLowerCase();
+        return ['adult', 'nsfw', 'porn', 'sexy', 'violence', 'blood', 'gamble'].some(keyword => contentStr.includes(keyword)) ? 'restricted' : 'safe';
     }
 
     async findOne(id: string, requesterId?: string) {
         const video = await this.videoModel.findById(id).exec();
         if (!video) throw new NotFoundException('Video not found');
-
-        // Safety Block Check
+        if (video.visibility === 'private' && String(video.creatorId) !== requesterId) throw new NotFoundException('Video not found');
         if (requesterId && video.contentSafetyLevel === 'restricted') {
             const user = await this.usersService.findById(requesterId);
-            if (user?.isUnder18) {
-                // Hard block: behave as if it does not exist
-                throw new NotFoundException('Video not found');
-            }
+            if (user?.isUnder18) throw new NotFoundException('Video not found');
         }
-
         return video;
     }
 
-    async like(id: string) {
-        return this.videoModel.findByIdAndUpdate(
-            id,
-            { $inc: { 'metrics.likes': 1 } },
-            { new: true },
-        );
+    async like(id: string, userId: string) {
+        const video = await this.videoModel.findById(id).exec();
+        if (!video) throw new NotFoundException('Video not found');
+        const alreadyLiked = (video.likes || []).some((item: any) => String(item) === userId);
+        if (alreadyLiked) {
+            await this.videoModel.findByIdAndUpdate(id, { $pull: { likes: userId }, $inc: { 'metrics.likes': -1 } });
+            return { liked: false };
+        }
+        await this.videoModel.findByIdAndUpdate(id, { $addToSet: { likes: userId }, $inc: { 'metrics.likes': 1 } });
+        return { liked: true };
+    }
+
+    async save(id: string, userId: string) {
+        const video = await this.videoModel.findById(id).exec();
+        if (!video) throw new NotFoundException('Video not found');
+        const alreadySaved = (video.savedBy || []).some((item: any) => String(item) === userId);
+        await this.videoModel.findByIdAndUpdate(id, alreadySaved ? { $pull: { savedBy: userId } } : { $addToSet: { savedBy: userId } });
+        return { saved: !alreadySaved };
     }
 
     async view(id: string) {
-        return this.videoModel.findByIdAndUpdate(
-            id,
-            { $inc: { 'metrics.views': 1 } },
-            { new: true },
-        );
+        return this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.views': 1 } }, { new: true });
     }
 
-    // --- LIVE STUDIO ---
+    async deleteVideo(id: string, userId: string) {
+        const video = await this.videoModel.findById(id).exec();
+        if (!video) throw new NotFoundException('Video not found');
+        if (String(video.creatorId) !== userId) throw new ForbiddenException('You can only delete your own videos');
+        if (video.type === 'live' && video.isLive) throw new BadRequestException('End the live stream before deleting it');
+        await video.deleteOne();
+        return { success: true };
+    }
 
     async getStudioScenes(userId: string) {
         let scenes = await this.studioSceneModel.find({ userId }).sort({ order: 1 }).exec();
-
-        // Ensure at least one default scene exists
         if (scenes.length === 0) {
-            const defaultScene = new this.studioSceneModel({
-                userId,
-                name: 'Scene 1',
-                order: 0,
-                sources: []
-            });
+            const defaultScene = new this.studioSceneModel({ userId, name: 'Scene 1', order: 0, sources: [] });
             await defaultScene.save();
             scenes = [defaultScene];
         }
-
         return scenes;
     }
 
     async saveStudioScenes(userId: string, scenes: any[]) {
-        // Simple implementation: delete old and save new (or bulk update)
-        // For production, a more careful diff/update would be better
+        if (!Array.isArray(scenes) || scenes.length > 20) throw new BadRequestException('Invalid scene list');
         await this.studioSceneModel.deleteMany({ userId });
-
-        const newScenes = scenes.map((s, index) => ({
-            ...s,
-            userId,
-            order: index
-        }));
-
-        return this.studioSceneModel.insertMany(newScenes);
+        return this.studioSceneModel.insertMany(scenes.map((scene, index) => ({ ...scene, userId, order: index })));
     }
 
-    async startStudioSession(_userId: string, _data: any) {
-        throw new ServiceUnavailableException(
-            'Femo Studio needs a configured real-time media server. Configure LiveKit credentials before starting a studio broadcast.',
-        );
+    async startStudioSession(userId: string, data: any) {
+        const live = await this.startLive(userId, data);
+        const session = await new this.studioSessionModel({
+            userId, status: 'active', startedAt: new Date(), streamKey: live.streamId,
+            config: { roomName: live.roomName, videoId: live.videoId },
+        }).save();
+        return { ...live, sessionId: String(session._id) };
     }
 
-    async endStudioSession(sessionId: string) {
-        const session = await this.studioSessionModel.findById(sessionId);
+    async endStudioSession(sessionId: string, userId: string) {
+        const session = await this.studioSessionModel.findById(sessionId).exec();
         if (!session) throw new NotFoundException('Session not found');
-
+        if (String(session.userId) !== userId) throw new ForbiddenException('Only the session owner can end it');
         session.status = 'ended';
         session.endedAt = new Date();
         await session.save();
-
-        // End associated live stream
-        await this.liveStreamModel.findOneAndUpdate(
-            { streamKey: session.streamKey },
-            { status: 'ended', endedAt: new Date() }
-        );
-
-        await this.videoModel.findOneAndUpdate(
-            { creatorId: session.userId, type: 'live', isLive: true },
-            { isLive: false }
-        );
-
-        return { success: true };
+        return this.endLive(session.streamKey, userId);
     }
 }
