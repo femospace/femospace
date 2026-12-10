@@ -220,7 +220,7 @@ export class VideosService {
             stream.totalViews = (stream.totalViews || 0) + 1;
             await stream.save();
         }
-        return { streamId, roomName: stream.roomName, title: stream.title, ...credentials };
+        return { streamId, videoId: String(stream.videoId || ''), roomName: stream.roomName, title: stream.title, ...credentials };
     }
 
     async refreshLiveMetrics(streamId: string, requesterId: string) {
