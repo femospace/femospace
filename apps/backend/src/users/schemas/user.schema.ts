@@ -197,6 +197,10 @@ export class User {
 
     @Prop({ default: false })
     isUnder18: boolean;
+
+    // Mongoose timestamps enabled by @Schema({ timestamps: true }).
+    createdAt?: Date;
+    updatedAt?: Date;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
