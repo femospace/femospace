@@ -45,7 +45,7 @@ export class VideosController {
         await new Promise<void>((resolve, reject) => {
             Readable.from(file.buffer).pipe(stream).on('finish', resolve).on('error', reject);
         });
-        const baseUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\\/$/, '');
+        const baseUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\/$/, '');
         return { url: `${baseUrl}/videos/files/${stream.id.toString()}`, fileName: file.originalname, size: file.size, mimetype: file.mimetype };
     }
 
@@ -62,7 +62,7 @@ export class VideosController {
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.setHeader('Content-Disposition', 'inline');
         if (range) {
-            const match = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+            const match = /^bytes=(\d*)-(\d*)$/.exec(range);
             if (!match) { res.status(416).end(); return; }
             const start = match[1] ? Number(match[1]) : 0;
             const end = match[2] ? Math.min(Number(match[2]), file.length - 1) : file.length - 1;
