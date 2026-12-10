@@ -5,7 +5,7 @@ import { Video, VideoDocument } from './schemas/video.schema';
 import { LiveStream, LiveStreamDocument } from './schemas/live-stream.schema';
 import { StudioScene, StudioSceneDocument, StudioSession, StudioSessionDocument } from './schemas/studio.schema';
 import { UsersService } from '../users/users.service';
-import { ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { CreateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { v4 as uuidv4 } from 'uuid';
 import { PostsService } from '../posts/posts.service';
@@ -116,38 +116,10 @@ export class VideosService {
         return savedVideo;
     }
 
-    async startLive(userId: string, data: any) {
-        const streamKey = `femo_${uuidv4().replace(/-/g, '')}`;
-        const newLive = new this.liveStreamModel({
-            userId,
-            title: data.title,
-            description: data.description,
-            streamKey,
-            status: 'live',
-            visibility: data.visibility || 'public',
-            saveAsVideo: data.saveAsVideo || true,
-            startedAt: new Date(),
-        });
-
-        const videoPlaceholder = new this.videoModel({
-            title: data.title,
-            description: data.description,
-            creatorId: userId,
-            type: 'live',
-            url: '', // Mock URL
-            isLive: true,
-            contentSafetyLevel: 'safe',
-            metrics: { likes: 0, views: 0, shares: 0, comments: 0 },
-        });
-        await videoPlaceholder.save();
-
-        const savedLive = await newLive.save();
-
-        return {
-            streamId: savedLive._id,
-            streamKey: savedLive.streamKey,
-            rtmpUrl: 'rtmp://stream.femospace.com/live',
-        };
+    async startLive(_userId: string, _data: any) {
+        throw new ServiceUnavailableException(
+            'Real-time broadcasting is not connected yet. Configure a LiveKit project (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) before starting a public live stream.',
+        );
     }
 
     async endLive(streamId: string) {
@@ -245,42 +217,10 @@ export class VideosService {
         return this.studioSceneModel.insertMany(newScenes);
     }
 
-    async startStudioSession(userId: string, data: any) {
-        const streamKey = `femo_studio_${uuidv4().replace(/-/g, '')}`;
-        const newSession = new this.studioSessionModel({
-            userId,
-            status: 'active',
-            streamKey,
-            rtmpUrl: 'rtmp://stream.femospace.com/live',
-            config: data.config
-        });
-
-        // Also create a LiveStream record for the public feed
-        const liveStream = new this.liveStreamModel({
-            userId,
-            title: data.title || 'Studio Stream',
-            description: data.description || '',
-            streamKey,
-            status: 'live',
-            visibility: data.visibility || 'public',
-            saveAsVideo: data.saveAsVideo !== false,
-            startedAt: new Date(),
-        });
-        await liveStream.save();
-
-        const videoPlaceholder = new this.videoModel({
-            title: data.title || 'Studio Stream',
-            description: data.description || '',
-            creatorId: userId,
-            type: 'live',
-            url: '',
-            isLive: true,
-            contentSafetyLevel: 'safe',
-            metrics: { likes: 0, views: 0, shares: 0, comments: 0 },
-        });
-        await videoPlaceholder.save();
-
-        return newSession.save();
+    async startStudioSession(_userId: string, _data: any) {
+        throw new ServiceUnavailableException(
+            'Femo Studio needs a configured real-time media server. Configure LiveKit credentials before starting a studio broadcast.',
+        );
     }
 
     async endStudioSession(sessionId: string) {
