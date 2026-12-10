@@ -31,6 +31,12 @@ export class PostsController {
         return this.postsService.getFollowingFeed(req.user.sub || req.user.userId, parseInt(page) || 1, parseInt(limit) || 10);
     }
 
+    @Get('saved')
+    @UseGuards(JwtAuthGuard)
+    getSaved(@Req() req: any, @Query('page') page: string, @Query('limit') limit: string) {
+        return this.postsService.getSavedPosts(req.user.sub || req.user.userId, parseInt(page) || 1, parseInt(limit) || 10);
+    }
+
     @Get('feed')
     @UseGuards(JwtAuthGuard)
     getFeed(@Req() req: any, @Query('page') page: string, @Query('limit') limit: string) {
@@ -91,6 +97,10 @@ export class PostsController {
     save(@Req() req: any, @Param('id') id: string) {
         return this.postsService.savePost(req.user.sub || req.user.userId, id);
     }
+
+    @Post(':id/share')
+    @UseGuards(JwtAuthGuard)
+    share(@Param('id') id: string) { return this.postsService.sharePost(id); }
 
     @Post(':id/report')
     @UseGuards(JwtAuthGuard)
