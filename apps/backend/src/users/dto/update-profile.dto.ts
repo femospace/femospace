@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsBoolean, IsArray, IsObject } from 'class-validator';
+import { IsOptional, IsString, IsBoolean, IsArray, IsObject, MaxLength } from 'class-validator';
 
 export class UpdateProfileDto {
     @IsOptional()
@@ -19,6 +19,7 @@ export class UpdateProfileDto {
 
     @IsOptional()
     @IsString()
+    @MaxLength(120)
     'profile.bio'?: string;
 
     @IsOptional()
@@ -42,6 +43,10 @@ export class UpdateProfileDto {
     'profile.socials'?: Record<string, string>;
 
     @IsOptional()
+    @IsObject()
+    'profile.fieldVisibility'?: Record<string, boolean>;
+
+    @IsOptional()
     @IsBoolean()
     'profile.skillsPublic'?: boolean;
 
@@ -52,6 +57,14 @@ export class UpdateProfileDto {
     @IsOptional()
     @IsString()
     website?: string;
+
+    @IsOptional()
+    @IsString()
+    publicEmail?: string;
+
+    @IsOptional()
+    @IsString()
+    phoneNumber?: string;
 
     @IsOptional()
     @IsString()
