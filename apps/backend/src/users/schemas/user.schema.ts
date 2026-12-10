@@ -32,6 +32,9 @@ export class Profile {
     @Prop({ default: true })
     skillsPublic: boolean;
 
+    @Prop({ type: Object, default: { femoMail: true, birthday: true, gender: true, country: true, city: true, bio: true, website: true, skills: true, socials: true } })
+    fieldVisibility: Record<string, boolean>;
+
     @Prop({ required: true })
     birthday: Date;
 
