@@ -96,7 +96,20 @@ export class RegistrationService {
         session.emailOtpHash = undefined;
         session.emailOtpExpiresAt = undefined;
         await session.save();
-        return { success: true, message: 'Email verified successfully' };
+
+        // Confirm the verification flag was actually persisted before telling
+        // the client it may proceed to account finalization.
+        const persistedSession = await this.sessionModel
+            .findOne({ sessionToken })
+            .select('emailVerified')
+            .lean()
+            .exec();
+        if (persistedSession?.emailVerified !== true) {
+            throw new InternalServerErrorException('Email verification could not be saved. Please try again.');
+        }
+
+        this.logger.log(`Registration email verified for ${session.step2Data.email}`);
+        return { success: true, emailVerified: true, message: 'Email verified successfully' };
     }
 
     async resendRegistrationOtp(sessionToken: string) {
