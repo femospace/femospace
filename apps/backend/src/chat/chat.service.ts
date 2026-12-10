@@ -31,6 +31,20 @@ export class ChatService implements OnModuleInit {
         return this.chatModel.findById(chatId).exec();
     }
 
+    async assertMember(chatId: string, userId: string) {
+        if (!Types.ObjectId.isValid(chatId) || !Types.ObjectId.isValid(userId)) throw new BadRequestException('Invalid chat or user identifier');
+        const chat = await this.chatModel.findOne({ _id: chatId, participants: new Types.ObjectId(userId) }).exec();
+        if (!chat) throw new NotFoundException('Chat not found or access denied');
+        return chat;
+    }
+
+    async assertCallParticipants(chatId: string, userId: string, targetUserId: string) {
+        if (![chatId, userId, targetUserId].every(Types.ObjectId.isValid)) throw new BadRequestException('Invalid call participant or chat identifier');
+        const chat = await this.chatModel.findOne({ _id: chatId, participants: { $all: [new Types.ObjectId(userId), new Types.ObjectId(targetUserId)] } }).select('_id').exec();
+        if (!chat) throw new NotFoundException('Both call participants must belong to the chat');
+        return true;
+    }
+
     async createChat(userId: string, data: { participants: string[], type?: string, name?: string, supportMeta?: any }) {
         const participantIds = data.participants.map(id => new Types.ObjectId(id));
         const uId = new Types.ObjectId(userId);
@@ -103,6 +117,12 @@ export class ChatService implements OnModuleInit {
     }
 
     async sendMessage(senderId: string, chatId: string, content: string, type: string = 'text', metadata: any = {}) {
+        if (senderId === 'system_support_bot') {
+            const supportChat = await this.chatModel.findOne({ _id: chatId, type: 'support' }).select('_id').exec();
+            if (!supportChat) throw new NotFoundException('Support chat not found');
+        } else {
+            await this.assertMember(chatId, senderId);
+        }
         const message = await this.messageModel.create({
             chatId,
             senderId,
