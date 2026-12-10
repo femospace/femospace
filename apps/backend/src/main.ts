@@ -5,7 +5,6 @@ import helmet from 'helmet';
 import * as fs from 'fs';
 import * as express from 'express';
 import { join } from 'path';
-import * as express from 'express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -17,7 +16,7 @@ async function bootstrap() {
     }
   });
 
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create(AppModule, { rawBody: true, bodyParser: false });
 
   app.useGlobalPipes(new ValidationPipe({
     whitelist: true,
@@ -26,6 +25,9 @@ async function bootstrap() {
   }));
 
   const expressInstance = app.getHttpAdapter().getInstance();
+  // Profile metadata is JSON; image files are uploaded separately as multipart data.
+  expressInstance.use(express.json({ limit: '2mb' }));
+  expressInstance.use(express.urlencoded({ extended: true, limit: '2mb' }));
   expressInstance.use(cookieParser());
   expressInstance.use(helmet({
     crossOriginResourcePolicy: false, // Allow local images to be loaded
