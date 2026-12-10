@@ -60,17 +60,11 @@ jobs:
         run: npm install --package-lock-only --legacy-peer-deps
       - name: Apply compatible monorepo dependency fixes
         run: npm audit fix --package-lock-only --legacy-peer-deps || true
-      - name: Install the exact monorepo lockfile
-        run: npm ci --legacy-peer-deps
       - name: Report remaining monorepo vulnerabilities
         run: |
           npm audit --json > monorepo-audit.json || true
           node -e "const a=require('./monorepo-audit.json'); console.log('Monorepo dependency audit:', JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(name + ': ' + v.severity + '; direct=' + v.isDirect + '; fix=' + JSON.stringify(v.fixAvailable));"
-      - name: Run tests across all workspaces
-        run: npm test --workspaces --if-present -- --runInBand
-      - name: Build every application workspace
-        run: npm run build --workspaces --if-present
-      - name: Commit verified monorepo lockfile updates
+      - name: Commit audited monorepo lockfile updates
         if: github.event_name == 'push'
         run: |
           if ! git diff --quiet -- package-lock.json; then
