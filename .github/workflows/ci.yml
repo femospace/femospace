@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'apps/backend/**'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/ci.yml'
   pull_request:
     branches: [main]
