@@ -326,6 +326,7 @@ export class VideosService {
         if (!video) throw new NotFoundException('Video not found');
         if (String(video.creatorId) !== userId) throw new ForbiddenException('You can only delete your own videos');
         if (video.type === 'live' && video.isLive) throw new BadRequestException('End the live stream before deleting it');
+        if (video.postId) await this.postsService.delete(userId, String(video.postId));
         await video.deleteOne();
         return { success: true };
     }
