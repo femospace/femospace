@@ -201,7 +201,18 @@ export class VideosController {
     @UseGuards(JwtAuthGuard)
     @Delete(':id')
     async delete(@Param('id') id: string, @Request() req: any) {
-        return this.videosService.deleteVideo(id, this.userId(req));
+        const video = await this.videosService.findOne(id, this.userId(req));
+        const result = await this.videosService.deleteVideo(id, this.userId(req));
+        const fileIds = new Set<string>();
+        for (const url of [video.url, video.thumbnailUrl]) {
+            const match = typeof url === 'string' ? url.match(/\/videos\/files\/([a-f0-9]{24})/i) : null;
+            if (match?.[1]) fileIds.add(match[1]);
+        }
+        for (const fileId of fileIds) {
+            const remaining = await this.videoModel.countDocuments({ $or: [{ url: { $regex: fileId } }, { thumbnailUrl: { $regex: fileId } }] });
+            if (remaining === 0) await this.bucket.delete(new ObjectId(fileId)).catch(() => undefined);
+        }
+        return result;
     }
 
     @UseGuards(JwtAuthGuard)
