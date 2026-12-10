@@ -55,7 +55,7 @@ export class UsersController {
     @UseInterceptors(
         FileInterceptor('file', {
             storage: memoryStorage(),
-            limits: { fileSize: 5 * 1024 * 1024 },
+            limits: { fileSize: 4 * 1024 * 1024 },
             fileFilter: (req, file, cb) => {
                 if (!file.mimetype?.startsWith('image/')) return cb(new BadRequestException('Only image files are allowed'), false);
                 cb(null, true);
@@ -100,16 +100,24 @@ export class UsersController {
         return { success: true, data: user };
     }
 
+    @Get('username-available/:username')
+    @UseGuards(JwtAuthGuard)
+    async checkUsername(@Req() req: any, @Param('username') username: string) {
+        const userId = req.user.userId || req.user.sub || req.user.id;
+        const available = await this.usersService.isUsernameAvailable(username, userId);
+        return { success: true, available };
+    }
+
     @Get('profile/:username')
     async getProfileByUsername(@Param('username') username: string) {
-        const user = await this.usersService.findByUsername(username);
+        const user = await this.usersService.findPublicByUsername(username);
         if (!user) throw new NotFoundException('Profile not found');
         return user;
     }
 
     @Get(':username/full')
     async getProfile(@Param('username') username: string) {
-        const user = await this.usersService.findByUsername(username);
+        const user = await this.usersService.findPublicByUsername(username);
         if (!user) throw new NotFoundException('Profile not found');
         return user;
     }
