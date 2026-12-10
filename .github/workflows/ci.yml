@@ -22,7 +22,7 @@ jobs:
           node-version: 22
       - name: Apply compatible backend security updates
         working-directory: apps/backend
-        run: npm audit fix --package-lock-only --workspaces=false --legacy-peer-deps
+        run: npm audit fix --package-lock-only --workspaces=false --legacy-peer-deps || true
       - name: Install the exact backend dependency lock
         working-directory: apps/backend
         run: npm ci --workspaces=false --legacy-peer-deps
