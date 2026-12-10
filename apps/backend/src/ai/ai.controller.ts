@@ -37,8 +37,9 @@ export class AIController {
     }
 
     @Get('conversations/:id/messages')
-    async getConversationMessages(@Param('id') id: string) {
-        return this.aiService.getMessages(id);
+    async getConversationMessages(@Req() req: any, @Param('id') id: string) {
+        const userId = req.user.userId || req.user.id;
+        return this.aiService.getMessages(userId, id);
     }
 
     @Post('message')
