@@ -208,9 +208,11 @@ export class RegistrationService {
         const safeFemoId = this.escapeHtml(String(user.femoId));
         const safeFemoMail = this.escapeHtml(user.femoMail);
         const safeUsername = this.escapeHtml(user.username);
-        const websiteUrl = (this.configService.get<string>('FRONTEND_URL') || 'https://femospace.space').replace(/\/+$/, '');
+        const configuredWebsiteUrl = (this.configService.get<string>('FRONTEND_URL') || 'https://femospace.space').replace(/\/+$/, '');
+        const websiteUrl = /^https:\/\//i.test(configuredWebsiteUrl) ? configuredWebsiteUrl : 'https://femospace.space';
         const safeWebsiteUrl = this.escapeHtml(websiteUrl);
-        const subject = `Welcome to FemoSpace, ${firstName} — your digital identity is ready`;
+        const subjectName = firstName.replace(/[\r\n]+/g, ' ').slice(0, 80);
+        const subject = `Welcome to FemoSpace, ${subjectName} — your digital identity is ready`;
 
         const text = `Hi ${fullName},
 
