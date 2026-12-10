@@ -202,6 +202,34 @@ export class WalletService {
         }
     }
 
+    async refundAICredits(userId: string, amount: number, toolName: string, reason: string): Promise<void> {
+        if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0) {
+            throw new BadRequestException('Invalid AI credit refund');
+        }
+        const session = await this.connection.startSession();
+        try {
+            await session.withTransaction(async () => {
+                await this.walletModel.findOneAndUpdate(
+                    { userId: new Types.ObjectId(userId) },
+                    { $inc: { availableBalance: amount } },
+                    { new: true, upsert: true, setDefaultsOnInsert: true, session },
+                );
+                await this.transactionModel.create([{
+                    userId: new Types.ObjectId(userId),
+                    type: 'refund',
+                    amount,
+                    method: 'femo-wallet',
+                    referenceId: `ai-refund:${new Types.ObjectId().toString()}`,
+                    description: `AI credit refund: ${toolName}`,
+                    metadata: { category: 'ai-credit-refund', toolName, reason },
+                    status: 'completed',
+                }], { session });
+            });
+        } finally {
+            await session.endSession();
+        }
+    }
+
     async creditVerifiedStripeDeposit(userId: string, amount: number, stripeEventId: string, sessionId: string): Promise<void> {
         if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0 || amount > 5000 || !stripeEventId || !sessionId) {
             throw new BadRequestException('Invalid verified payment details');
