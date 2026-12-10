@@ -25,14 +25,9 @@ class RegistrationAPI {
     birthday: string;
     gender: string;
   }): Promise<{ sessionToken: string }> {
-    try {
-      const response = await this.api.post('/auth/register/step1', data);
-      return response.data;
-    } catch (error) {
-      console.warn('Backend invalid/unreachable. Using mock data for Step 1.');
-      // Mock success for UI flow
-      return { sessionToken: 'mock-session-token-step1' };
-    }
+    const response = await this.api.post('/auth/register/step1', data);
+    if (!response.data?.sessionToken) throw new Error('Registration session was not created.');
+    return response.data;
   }
 
   /**
@@ -48,17 +43,24 @@ class RegistrationAPI {
       termsAccepted: boolean;
       privacyAccepted: boolean;
     }
-  ): Promise<{ sessionToken: string }> {
-    try {
-      const response = await this.api.post('/auth/register/step2', {
-        sessionToken,
-        data,
-      });
-      return response.data;
-    } catch (error) {
-      console.warn('Backend invalid/unreachable. Using mock data for Step 2.');
-      return { sessionToken: 'mock-session-token-step2' };
+  ): Promise<{ sessionToken: string; emailVerificationRequired: boolean; message: string }> {
+    const response = await this.api.post('/auth/register/step2', { sessionToken, data });
+    if (response.data?.emailVerificationRequired !== true) {
+      throw new Error(response.data?.message || 'Email verification could not be started.');
     }
+    return response.data;
+  }
+
+  async verifyEmail(sessionToken: string, code: string): Promise<{ success: boolean; message: string }> {
+    const response = await this.api.post('/auth/register/verify-email', { sessionToken, code });
+    if (response.data?.success !== true) throw new Error(response.data?.message || 'Email verification failed.');
+    return response.data;
+  }
+
+  async resendEmailCode(sessionToken: string): Promise<{ success: boolean; message: string }> {
+    const response = await this.api.post('/auth/register/resend-email-code', { sessionToken });
+    if (response.data?.success !== true) throw new Error(response.data?.message || 'Could not resend verification code.');
+    return response.data;
   }
 
   /**
@@ -78,22 +80,11 @@ class RegistrationAPI {
     femoMail: string;
     message: string;
   }> {
-    try {
-      const response = await this.api.post('/auth/register/step3', {
-        sessionToken,
-        data,
-      });
-      return response.data;
-    } catch (error) {
-      console.warn('Backend invalid/unreachable. Using mock data for Step 3.');
-      return {
-        success: true,
-        userId: 'mock-user-id',
-        femoId: 1000001,
-        femoMail: `${data.femoMailName}@femo.com`,
-        message: 'Registration successful (Mock)',
-      };
+    const response = await this.api.post('/auth/register/step3', { sessionToken, data });
+    if (response.data?.success !== true || !response.data?.femoId || !response.data?.femoMail) {
+      throw new Error(response.data?.message || 'The server did not confirm account creation.');
     }
+    return response.data;
   }
 
   /**
