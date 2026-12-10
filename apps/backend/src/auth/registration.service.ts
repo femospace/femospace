@@ -43,7 +43,6 @@ export class RegistrationService {
         await this.sessionModel.create({
             sessionToken,
             step1Data: dto,
-            createdAt: new Date(),
             expiresAt: new Date(Date.now() + this.SESSION_EXPIRY_MS),
             emailOtpAttempts: 0,
             emailVerified: false,
