@@ -104,7 +104,7 @@ export class User {
     @Prop({ required: true })
     passwordHash: string; // Argon2 hash
 
-    @Prop({ required: true })
+    @Prop({ required: true, unique: true, index: true })
     username: string; // Auto-generated or user chosen? Let's assume unique handle.
 
     @Prop({ required: true, unique: true, index: true })
