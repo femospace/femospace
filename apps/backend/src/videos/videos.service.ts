@@ -1,7 +1,6 @@
 import { Injectable, OnModuleInit, ForbiddenException, NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { Video, VideoDocument } from './schemas/video.schema';
 import { LiveStream, LiveStreamDocument } from './schemas/live-stream.schema';
 import { StudioScene, StudioSceneDocument, StudioSession, StudioSessionDocument } from './schemas/studio.schema';
@@ -13,8 +12,6 @@ import { PostsService } from '../posts/posts.service';
 
 @Injectable()
 export class VideosService {
-    private roomService?: RoomServiceClient;
-
     constructor(
         @InjectModel(Video.name) private videoModel: Model<VideoDocument>,
         @InjectModel(LiveStream.name) private liveStreamModel: Model<LiveStreamDocument>,
@@ -22,13 +19,7 @@ export class VideosService {
         @InjectModel(StudioSession.name) private studioSessionModel: Model<StudioSessionDocument>,
         private usersService: UsersService,
         private postsService: PostsService,
-    ) {
-        const { url, apiKey, apiSecret } = this.liveKitConfig();
-        if (url && apiKey && apiSecret) {
-            const httpUrl = url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
-            this.roomService = new RoomServiceClient(httpUrl, apiKey, apiSecret);
-        }
-    }
+    ) { }
 
     private signedMediaUrl(url?: string) {
         if (!url || !url.includes('/videos/files/')) return url;
@@ -48,23 +39,46 @@ export class VideosService {
         };
     }
 
+    private hasLiveKitConfig() {
+        const { url, apiKey, apiSecret } = this.liveKitConfig();
+        return Boolean(url && apiKey && apiSecret);
+    }
+
+    private signLiveKitJwt(payload: Record<string, any>, secret: string) {
+        const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+        const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+        const input = header + '.' + body;
+        const signature = createHmac('sha256', secret).update(input).digest('base64url');
+        return input + '.' + signature;
+    }
+
+    private async liveKitRequest(method: string, roomName: string, body: Record<string, any>, permissions: { roomCreate?: boolean; roomAdmin?: boolean }) {
+        const { url, apiKey, apiSecret } = this.liveKitConfig();
+        if (!url || !apiKey || !apiSecret) throw new ServiceUnavailableException('Live streaming is not configured on the server.');
+        const now = Math.floor(Date.now() / 1000);
+        const apiToken = this.signLiveKitJwt({
+            iss: apiKey, sub: 'femospace-server', nbf: now - 5, exp: now + 60,
+            video: { roomCreate: Boolean(permissions.roomCreate), roomAdmin: Boolean(permissions.roomAdmin), ...(permissions.roomAdmin ? { room: roomName } : {}) },
+        }, apiSecret);
+        const httpUrl = url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:').replace(/\\/$/, '');
+        const response = await fetch(httpUrl + '/twirp/livekit.RoomService/' + method, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + apiToken, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new ServiceUnavailableException('LiveKit room service request failed (' + response.status + ').');
+        return response.json();
+    }
+
     private async createLiveKitToken(roomName: string, userId: string, canPublish: boolean) {
         const { url, apiKey, apiSecret } = this.liveKitConfig();
-        if (!url || !apiKey || !apiSecret) {
-            throw new ServiceUnavailableException('Live streaming is temporarily unavailable because LiveKit is not configured.');
-        }
-        const token = new AccessToken(apiKey, apiSecret, {
-            identity: userId,
-            ttl: '2h',
-        });
-        token.addGrant({
-            roomJoin: true,
-            room: roomName,
-            canPublish,
-            canSubscribe: true,
-            canPublishData: true,
-        });
-        return { serverUrl: url, token: await token.toJwt() };
+        if (!url || !apiKey || !apiSecret) throw new ServiceUnavailableException('Live streaming is temporarily unavailable because LiveKit is not configured.');
+        const now = Math.floor(Date.now() / 1000);
+        const token = this.signLiveKitJwt({
+            iss: apiKey, sub: userId, nbf: now - 5, exp: now + 7200,
+            video: { roomJoin: true, room: roomName, canPublish, canSubscribe: true, canPublishData: true },
+        }, apiSecret);
+        return { serverUrl: url, token };
     }
 
     async findAll(requesterId: string, queryDto: VideoQueryDto) {
@@ -149,9 +163,9 @@ export class VideosService {
         const user = await this.usersService.findById(userId);
         if (!user) throw new NotFoundException('User not found');
         if (!String(data?.title || '').trim()) throw new BadRequestException('A stream title is required');
-        if (!this.roomService) throw new ServiceUnavailableException('Live streaming is not configured on the server.');
+        if (!this.hasLiveKitConfig()) throw new ServiceUnavailableException('Live streaming is not configured on the server.');
         const roomName = `femo-live-${uuidv4()}`;
-        const room = await this.roomService.createRoom({ name: roomName, emptyTimeout: 300, maxParticipants: 100 });
+        await this.liveKitRequest('CreateRoom', roomName, { name: roomName, empty_timeout: 300, max_participants: 100 }, { roomCreate: true });
         try {
             const video = await new this.videoModel({
                 title: String(data.title).trim().slice(0, 120),
@@ -189,7 +203,7 @@ export class VideosService {
             const credentials = await this.createLiveKitToken(roomName, userId, true);
             return { streamId: String(stream._id), videoId: String(video._id), roomName, ...credentials };
         } catch (error) {
-            await this.roomService.deleteRoom(roomName).catch(() => undefined);
+            await this.liveKitRequest('DeleteRoom', roomName, { room: roomName }, { roomCreate: true }).catch(() => undefined);
             throw error;
         }
     }
@@ -210,8 +224,9 @@ export class VideosService {
         const stream = await this.liveStreamModel.findById(streamId).exec();
         if (!stream) throw new NotFoundException('Stream not found');
         if (String(stream.userId) !== requesterId) throw new ForbiddenException('Only the broadcaster can view stream analytics');
-        if (!this.roomService || !stream.roomName) return { currentViewers: 0 };
-        const participants = await this.roomService.listParticipants(stream.roomName);
+        if (!this.hasLiveKitConfig() || !stream.roomName) return { currentViewers: 0 };
+        const response: any = await this.liveKitRequest('ListParticipants', stream.roomName, { room: stream.roomName }, { roomAdmin: true });
+        const participants = Array.isArray(response?.participants) ? response.participants : [];
         const currentViewers = Math.max(0, participants.length - 1);
         stream.currentViewers = currentViewers;
         stream.peakViewers = Math.max(stream.peakViewers || 0, currentViewers);
@@ -224,7 +239,7 @@ export class VideosService {
         if (!stream) throw new NotFoundException('Stream not found');
         if (String(stream.userId) !== requesterId) throw new ForbiddenException('Only the broadcaster can end this stream');
         if (stream.status !== 'ended') {
-            if (this.roomService && stream.roomName) await this.roomService.deleteRoom(stream.roomName).catch(() => undefined);
+            if (this.hasLiveKitConfig() && stream.roomName) await this.liveKitRequest('DeleteRoom', stream.roomName, { room: stream.roomName }, { roomCreate: true }).catch(() => undefined);
             stream.status = 'ended';
             stream.endedAt = new Date();
             stream.currentViewers = 0;
