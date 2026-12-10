@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Request, UploadedFile, UseInterceptors, Res, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Request, UploadedFile, UseInterceptors, Res, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { VideosService } from './videos.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -28,6 +28,13 @@ export class VideosController {
         return req.user?.userId || req.user?.id || req.user?.sub;
     }
 
+    private async assertMediaFileOwner(url: string | undefined, userId: string) {
+        if (!url || typeof url !== 'string') return;
+        const match = url.match(/\/videos\/files\/([a-f0-9]{24})/i);
+        if (!match?.[1]) return;
+        const [file] = await this.bucket.find({ _id: new ObjectId(match[1]) }).toArray();
+        if (!file || String(file.metadata?.ownerId) !== userId) throw new ForbiddenException('You can only attach media files that you uploaded.');
+    }
     private verifyMediaAccess(fileId: string, access?: string) {
         const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
         if (!secret || !access) return false;
@@ -124,6 +131,8 @@ export class VideosController {
     @Post()
     @ApiOperation({ summary: 'Create a new video/reel record' })
     async create(@Request() req: any, @Body() data: CreateVideoDto) {
+        await this.assertMediaFileOwner(data.url, this.userId(req));
+        await this.assertMediaFileOwner(data.thumbnailUrl, this.userId(req));
         return this.videosService.create(this.userId(req), data);
     }
 
@@ -193,6 +202,8 @@ export class VideosController {
     @UseGuards(JwtAuthGuard)
     @Patch(':id')
     async update(@Param('id') id: string, @Request() req: any, @Body() data: UpdateVideoDto) {
+        await this.assertMediaFileOwner((data as any).url, this.userId(req));
+        await this.assertMediaFileOwner((data as any).thumbnailUrl, this.userId(req));
         const video = await this.videosService.findOne(id, this.userId(req));
         if (String(video.creatorId) !== this.userId(req)) throw new NotFoundException('Video not found');
         return video.updateOne({ $set: data });
