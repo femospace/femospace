@@ -23,6 +23,12 @@ export class LiveStream {
     @Prop()
     streamUrl?: string;
 
+    @Prop({ index: true })
+    roomName?: string;
+
+    @Prop({ type: Types.ObjectId, ref: 'Video' })
+    videoId?: Types.ObjectId;
+
     @Prop()
     thumbnailUrl?: string;
 
