@@ -5,7 +5,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CreateVideoDto, UpdateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import { InjectConnection } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { createHmac, timingSafeEqual } from 'crypto';
+import { Video, VideoDocument } from './schemas/video.schema';
 import { Connection } from 'mongoose';
 import { GridFSBucket, ObjectId } from 'mongodb';
 import { Response } from 'express';
@@ -18,12 +21,23 @@ export class VideosController {
     constructor(
         private readonly videosService: VideosService,
         @InjectConnection() private readonly connection: Connection,
+        @InjectModel(Video.name) private readonly videoModel: Model<VideoDocument>,
     ) { }
 
     private userId(req: any): string {
         return req.user?.userId || req.user?.id || req.user?.sub;
     }
 
+    private verifyMediaAccess(fileId: string, access?: string) {
+        const secret = process.env.JWT_SECRET;
+        if (!secret || !access) return false;
+        const [expiresText, supplied] = access.split('.');
+        const expires = Number(expiresText);
+        if (!Number.isSafeInteger(expires) || expires < Math.floor(Date.now() / 1000) || !/^[a-f0-9]{64}$/i.test(supplied || '')) return false;
+        const expected = createHmac('sha256', secret).update(fileId + '.' + expires).digest('hex');
+        const a = Buffer.from(expected); const b = Buffer.from(supplied);
+        return a.length === b.length && timingSafeEqual(a, b);
+    }
     private get bucket() {
         if (!this.connection.db) throw new Error('Database connection is not ready');
         return new GridFSBucket(this.connection.db, { bucketName: 'videoFiles' });
@@ -59,11 +73,15 @@ export class VideosController {
         const objectId = new ObjectId(id);
         const [file] = await this.bucket.find({ _id: objectId }).toArray();
         if (!file) throw new NotFoundException('Media not found');
+        const relatedVideos = await this.videoModel.find({ $or: [{ url: { $regex: id } }, { thumbnailUrl: { $regex: id } }] }).select('visibility').lean().exec();
+        if (!relatedVideos.length) throw new NotFoundException('Media not found');
+        const isPublic = relatedVideos.some((item: any) => item.visibility !== 'private');
+        if (!isPublic && !this.verifyMediaAccess(id, req.query?.access)) throw new NotFoundException('Media not found');
         const range = req.headers.range as string | undefined;
         const contentType = file.metadata?.contentType || 'application/octet-stream';
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Content-Type', contentType);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', isPublic ? 'public, max-age=86400' : 'private, max-age=1800');
         res.setHeader('Content-Disposition', 'inline');
         if (range) {
             const match = /^bytes=(\d*)-(\d*)$/.exec(range);
