@@ -111,7 +111,7 @@ export class WalletService {
                     amount,
                     status: 'held',
                     releaseDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-                }], { session });
+                } as any], { session });
                 await this.transactionModel.create([{
                     userId: buyerObjectId, type: 'escrow', amount, method: 'femo-wallet',
                     referenceId: orderId, description: 'Purchase held in escrow', status: 'completed',
