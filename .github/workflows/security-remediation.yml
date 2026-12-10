@@ -1,0 +1,64 @@
+name: Non-breaking dependency security remediation
+on:
+  push:
+    branches:
+      - security/nonbreaking-audit-remediation
+    paths:
+      - '.github/workflows/security-remediation.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  remediate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: security/nonbreaking-audit-remediation
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Remediate backend lockfile within declared semver ranges
+        working-directory: apps/backend
+        run: |
+          npm ci --workspaces=false --legacy-peer-deps
+          npm audit fix --legacy-peer-deps
+      - name: Remediate monorepo lockfile within declared semver ranges
+        run: |
+          npm ci --legacy-peer-deps --ignore-scripts
+          npm audit fix --legacy-peer-deps --ignore-scripts
+      - name: Verify backend tests and build
+        working-directory: apps/backend
+        run: |
+          npm ci --workspaces=false --legacy-peer-deps
+          npm test -- --runInBand
+          npm run build
+      - name: Verify web and admin builds
+        run: |
+          npm ci --legacy-peer-deps --ignore-scripts
+          npm run build --workspace=web-app
+          npm run build --workspace=admin-panel
+      - name: Report remaining backend and monorepo vulnerabilities
+        shell: bash
+        run: |
+          (cd apps/backend && npm audit --json > backend-audit.json || true)
+          npm audit --json > monorepo-audit.json || true
+          node <<'NODE'
+          const fs = require('fs');
+          for (const [label, path] of [['BACKEND','apps/backend/backend-audit.json'],['MONOREPO','monorepo-audit.json']]) {
+            const a = JSON.parse(fs.readFileSync(path, 'utf8'));
+            console.log(label + '_AUDIT_COUNTS=' + JSON.stringify(a.metadata?.vulnerabilities || {}));
+            for (const [name, v] of Object.entries(a.vulnerabilities || {})) console.log(label + ' ' + name + ': ' + v.severity + '; direct=' + v.isDirect + '; fix=' + JSON.stringify(v.fixAvailable));
+          }
+          NODE
+      - name: Commit verified lockfile updates
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json apps/backend/package-lock.json
+          if git diff --cached --quiet; then
+            echo "No lockfile changes produced by non-breaking audit remediation."
+          else
+            git commit -m "security(deps): apply non-breaking audited dependency fixes"
+            git push origin security/nonbreaking-audit-remediation
+          fi
