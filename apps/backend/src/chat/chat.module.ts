@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { JwtModule } from '@nestjs/jwt';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
 import { Chat, ChatSchema, Message, MessageSchema } from './schemas/chat.schema';
@@ -9,6 +11,12 @@ import { Call, CallSchema } from './schemas/call.schema';
 
 @Module({
     imports: [
+        ConfigModule,
+        JwtModule.registerAsync({
+            imports: [ConfigModule],
+            useFactory: async (config: ConfigService) => ({ secret: config.get<string>('JWT_ACCESS_SECRET') }),
+            inject: [ConfigService],
+        }),
         MongooseModule.forFeature([
             { name: Chat.name, schema: ChatSchema },
             { name: Message.name, schema: MessageSchema },
