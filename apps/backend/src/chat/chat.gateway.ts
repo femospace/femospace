@@ -8,128 +8,150 @@ import {
     ConnectedSocket,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { JwtService } from '@nestjs/jwt';
+import { Types } from 'mongoose';
 import { ChatService } from './chat.service';
 
 @WebSocketGateway({
     cors: {
-        origin: '*',
+        origin: [process.env.FRONTEND_URL, 'https://femospace.space', 'https://www.femospace.space'].filter(Boolean),
+        credentials: true,
     },
 })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @WebSocketServer()
     server: Server;
 
-    // Map to track user presence: userId -> socketId
     private userSocketMap = new Map<string, string>();
 
-    constructor(private readonly chatService: ChatService) { }
+    constructor(
+        private readonly chatService: ChatService,
+        private readonly jwtService: JwtService,
+    ) { }
 
     async handleConnection(client: Socket) {
-        // We'll handle authentication if needed, but for now just log
-        console.log(`Client connected: ${client.id}`);
+        const authorization = client.handshake.headers.authorization;
+        const headerToken = typeof authorization === 'string' && authorization.startsWith('Bearer ')
+            ? authorization.slice(7)
+            : undefined;
+        const token = client.handshake.auth?.token || headerToken;
+        if (typeof token !== 'string' || !token) {
+            client.disconnect(true);
+            return;
+        }
+        try {
+            const payload = await this.jwtService.verifyAsync(token);
+            const userId = payload?.sub;
+            if (typeof userId !== 'string' || !Types.ObjectId.isValid(userId)) {
+                client.disconnect(true);
+                return;
+            }
+            client.data.userId = userId;
+            this.userSocketMap.set(userId, client.id);
+            this.server.emit('presence_update', { userId, status: 'online' });
+        } catch {
+            client.disconnect(true);
+        }
     }
 
     handleDisconnect(client: Socket) {
-        console.log(`Client disconnected: ${client.id}`);
-        // Remove from presença
-        for (const [userId, socketId] of this.userSocketMap.entries()) {
-            if (socketId === client.id) {
-                this.userSocketMap.delete(userId);
-                this.server.emit('presence_update', { userId, status: 'offline' });
-                break;
-            }
+        const userId = client.data?.userId;
+        if (userId && this.userSocketMap.get(userId) === client.id) {
+            this.userSocketMap.delete(userId);
+            this.server.emit('presence_update', { userId, status: 'offline' });
         }
     }
 
     @SubscribeMessage('identify')
-    handleIdentify(@ConnectedSocket() client: Socket, @MessageBody() data: { userId: string }) {
-        this.userSocketMap.set(data.userId, client.id);
-        this.server.emit('presence_update', { userId: data.userId, status: 'online' });
-        return { status: 'ok' };
+    handleIdentify(@ConnectedSocket() client: Socket) {
+        return { status: 'ok', userId: client.data.userId };
     }
 
     @SubscribeMessage('join_chat')
-    handleJoinChat(@ConnectedSocket() client: Socket, @MessageBody() data: { chatId: string }) {
-        client.join(data.chatId);
+    async handleJoinChat(@ConnectedSocket() client: Socket, @MessageBody() data: { chatId: string }) {
+        await this.chatService.assertMember(data.chatId, client.data.userId);
+        await client.join(data.chatId);
         return { status: 'joined', chatId: data.chatId };
     }
 
     @SubscribeMessage('send_message')
     async handleSendMessage(
         @ConnectedSocket() client: Socket,
-        @MessageBody() data: { chatId: string; senderId: string; content: string; type?: string; metadata?: any }
+        @MessageBody() data: { chatId: string; content: string; type?: string; metadata?: any }
     ) {
+        const senderId = client.data.userId;
         const message = await this.chatService.sendMessage(
-            data.senderId,
+            senderId,
             data.chatId,
             data.content,
             data.type || 'text',
             data.metadata
         );
-
-        // Broadcast to all users in the chat room
         this.server.to(data.chatId).emit('new_message', message);
 
-        // Handle Support AI Response
         const chat = await this.chatService.getChatById(data.chatId);
-        if (chat && chat.type === 'support' && data.senderId !== 'system_support_bot') {
-            if (!chat.supportMeta?.assignedAdminId) {
-                setTimeout(async () => {
-                    const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
-                    this.server.to(data.chatId).emit('new_message', botReply);
-                }, 1000);
-            }
+        if (chat && chat.type === 'support' && !chat.supportMeta?.assignedAdminId) {
+            setTimeout(async () => {
+                const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
+                this.server.to(data.chatId).emit('new_message', botReply);
+            }, 1000);
         }
-
-        // Notify other participants for unread counts if they are not in the room? 
-        // Socket.io handles local room broadcast easily.
         return message;
     }
 
     @SubscribeMessage('typing')
-    handleTyping(
+    async handleTyping(
         @ConnectedSocket() client: Socket,
-        @MessageBody() data: { chatId: string; userId: string; isTyping: boolean }
+        @MessageBody() data: { chatId: string; isTyping: boolean }
     ) {
-        client.to(data.chatId).emit('user_typing', data);
+        await this.chatService.assertMember(data.chatId, client.data.userId);
+        client.to(data.chatId).emit('user_typing', {
+            chatId: data.chatId,
+            userId: client.data.userId,
+            isTyping: Boolean(data.isTyping),
+        });
     }
 
-    // --- WebRTC SIP/Signaling for Calls ---
-
     @SubscribeMessage('call_user')
-    handleCallUser(
+    async handleCallUser(
         @ConnectedSocket() client: Socket,
-        @MessageBody() data: { toUserId: string; fromUserId: string; chatId: string; type: 'voice' | 'video'; signal: any }
+        @MessageBody() data: { toUserId: string; chatId: string; type: 'voice' | 'video'; signal: any }
     ) {
+        const fromUserId = client.data.userId;
+        await this.chatService.assertCallParticipants(data.chatId, fromUserId, data.toUserId);
         const targetSocketId = this.userSocketMap.get(data.toUserId);
         if (targetSocketId) {
             this.server.to(targetSocketId).emit('incoming_call', {
-                fromUserId: data.fromUserId,
+                fromUserId,
                 chatId: data.chatId,
                 type: data.type,
-                signal: data.signal
+                signal: data.signal,
             });
         }
     }
 
     @SubscribeMessage('answer_call')
-    handleAnswerCall(
+    async handleAnswerCall(
         @ConnectedSocket() client: Socket,
-        @MessageBody() data: { toUserId: string; signal: any }
+        @MessageBody() data: { toUserId: string; chatId: string; signal: any }
     ) {
+        await this.chatService.assertCallParticipants(data.chatId, client.data.userId, data.toUserId);
         const targetSocketId = this.userSocketMap.get(data.toUserId);
         if (targetSocketId) {
             this.server.to(targetSocketId).emit('call_accepted', {
-                signal: data.signal
+                fromUserId: client.data.userId,
+                chatId: data.chatId,
+                signal: data.signal,
             });
         }
     }
 
     @SubscribeMessage('end_call')
-    handleEndCall(
+    async handleEndCall(
         @ConnectedSocket() client: Socket,
         @MessageBody() data: { chatId: string; toUserId: string }
     ) {
+        await this.chatService.assertCallParticipants(data.chatId, client.data.userId, data.toUserId);
         const targetSocketId = this.userSocketMap.get(data.toUserId);
         if (targetSocketId) {
             this.server.to(targetSocketId).emit('call_ended', { chatId: data.chatId });
