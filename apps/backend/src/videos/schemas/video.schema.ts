@@ -58,6 +58,9 @@ export class Video {
     @Prop({ type: Types.ObjectId, ref: 'LiveStream', index: true })
     liveStreamId?: Types.ObjectId;
 
+    @Prop({ type: Types.ObjectId, ref: 'Post', index: true })
+    postId?: Types.ObjectId;
+
     @Prop()
     duration?: number; // in seconds
 
