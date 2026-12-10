@@ -44,3 +44,4 @@ export class Transaction extends Document {
 }
 
 export const TransactionSchema = SchemaFactory.createForClass(Transaction);
+TransactionSchema.index({ 'metadata.stripeEventId': 1 }, { unique: true, sparse: true });
