@@ -176,6 +176,11 @@ export class RegistrationService {
             isPhoneVerified: false,
         });
         await user.save();
+
+        // Welcome email is best-effort: an email-provider outage must never undo
+        // a successfully verified registration or prevent the user from signing in.
+        await this.sendWelcomeEmail(user);
+
         await this.sessionModel.deleteOne({ sessionToken });
         this.logger.log(`User registered successfully: ${user._id} (Femo ID: ${femoId})`);
         return {
@@ -185,6 +190,132 @@ export class RegistrationService {
             femoMail: user.femoMail,
             message: 'Registration completed successfully',
         };
+    }
+
+    private async sendWelcomeEmail(user: UserDocument): Promise<void> {
+        if (user.welcomeEmailSentAt) return;
+
+        const apiKey = this.configService.get<string>('RESEND_API_KEY');
+        const from = this.configService.get<string>('RESEND_FROM_EMAIL');
+        if (!apiKey || !from) {
+            this.logger.warn(`Welcome email skipped for user ${user._id}: Resend is not configured`);
+            return;
+        }
+
+        const firstName = String(user.profile?.firstName || 'there').trim();
+        const fullName = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ').trim() || firstName;
+        const safeName = this.escapeHtml(fullName);
+        const safeFemoId = this.escapeHtml(String(user.femoId));
+        const safeFemoMail = this.escapeHtml(user.femoMail);
+        const safeUsername = this.escapeHtml(user.username);
+        const websiteUrl = (this.configService.get<string>('FRONTEND_URL') || 'https://femospace.space').replace(/\/+$/, '');
+        const safeWebsiteUrl = this.escapeHtml(websiteUrl);
+        const subject = `Welcome to FemoSpace, ${firstName} — your digital identity is ready`;
+
+        const text = `Hi ${fullName},
+
+Welcome to FemoSpace! Your email has been verified and your account is ready.
+
+YOUR FEMOSPACE IDENTITY
+Name: ${fullName}
+Femo ID: ${user.femoId}
+Femo Mail: ${user.femoMail}
+Username: @${user.username}
+
+You can share your name, Femo ID, Femo Mail and your FemoSpace profile with customers, colleagues, friends and business contacts so they can find and connect with you. Femo Mail is your FemoSpace identity; it is not your private sign-in email address.
+
+WHAT YOU CAN DO ON FEMOSPACE
+• Build a profile that represents you, your work or your brand.
+• Publish posts and updates to introduce your ideas, services and work.
+• Follow people, creators and businesses and grow your network.
+• Connect and communicate with other members using FemoSpace messaging and Femo Mail.
+• Explore creator and VIP features as you become eligible.
+
+For business owners and professionals, FemoSpace can help you present your identity, share updates and build relationships in one social space. Keep your profile current and share its link when introducing your business.
+
+Visit: ${websiteUrl}
+
+A quick security reminder: never share your password or email verification codes.
+
+Welcome aboard,
+The FemoSpace Team
+FemoSpace — a platform by SS Corporate Inc.`;
+
+        const html = `
+<div style="margin:0;padding:32px 14px;background:#f3f6fb;font-family:Arial,Helvetica,sans-serif;color:#172033">
+  <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid #e5eaf2">
+    <div style="padding:30px 28px;background:linear-gradient(120deg,#101b3b,#263f83);color:#ffffff">
+      <div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#b9ccff">Your digital identity starts here</div>
+      <h1 style="margin:12px 0 8px;font-size:30px;line-height:1.2">Welcome to FemoSpace</h1>
+      <p style="margin:0;color:#e0e9ff;font-size:16px">Your email is verified. Your FemoSpace account is ready.</p>
+    </div>
+    <div style="padding:28px">
+      <p style="font-size:16px;line-height:1.6">Hi <strong>${safeName}</strong>,</p>
+      <p style="font-size:15px;line-height:1.7;color:#46536a">Thanks for joining FemoSpace — a place to build your digital identity, share what matters and connect with people, creators and businesses.</p>
+      <div style="padding:20px;border:1px solid #dbe5f5;border-radius:14px;background:#f7f9fe">
+        <h2 style="margin:0 0 14px;font-size:18px;color:#172b59">Your FemoSpace identity</h2>
+        <p style="margin:8px 0;font-size:14px"><strong>Name:</strong> ${safeName}</p>
+        <p style="margin:8px 0;font-size:14px"><strong>Femo ID:</strong> <span style="font-size:18px;font-weight:700;color:#2457c5">${safeFemoId}</span></p>
+        <p style="margin:8px 0;font-size:14px"><strong>Femo Mail:</strong> <span style="font-weight:700;color:#2457c5">${safeFemoMail}</span></p>
+        <p style="margin:8px 0;font-size:14px"><strong>Username:</strong> @${safeUsername}</p>
+      </div>
+      <p style="font-size:15px;line-height:1.7;color:#46536a">Share your name, Femo ID, Femo Mail and FemoSpace profile with customers, colleagues, friends and business contacts so they can find and connect with you. Femo Mail is your FemoSpace identity — it is not your private sign-in email address.</p>
+      <h2 style="font-size:19px;color:#172b59;margin:26px 0 12px">Make FemoSpace work for you</h2>
+      <ul style="padding-left:20px;color:#46536a;font-size:14px;line-height:1.8">
+        <li><strong>Showcase your identity:</strong> build a profile for yourself, your work or your brand.</li>
+        <li><strong>Share updates:</strong> publish posts to introduce your ideas, services and work.</li>
+        <li><strong>Grow your network:</strong> follow people, creators and businesses.</li>
+        <li><strong>Stay connected:</strong> communicate with other members through FemoSpace messaging and Femo Mail.</li>
+        <li><strong>Explore more:</strong> discover creator and VIP features as you become eligible.</li>
+      </ul>
+      <div style="margin:24px 0;padding:16px;border-left:4px solid #3973e8;background:#f5f8ff;color:#46536a;font-size:14px;line-height:1.7">
+        <strong>For business owners and professionals</strong><br/>
+        Use your profile to introduce your brand, publish business updates and build relationships. Keep your profile current and share its link when you introduce your business.
+      </div>
+      <div style="text-align:center;margin:28px 0 20px">
+        <a href="${safeWebsiteUrl}" style="display:inline-block;padding:14px 26px;border-radius:10px;background:#2457c5;color:#ffffff;text-decoration:none;font-weight:700">Explore FemoSpace</a>
+      </div>
+      <p style="font-size:12px;line-height:1.6;color:#778198">Security reminder: never share your password or email verification codes.</p>
+      <p style="margin-top:24px;font-size:14px;line-height:1.7;color:#46536a">Welcome aboard,<br/><strong>The FemoSpace Team</strong></p>
+    </div>
+    <div style="padding:18px 28px;background:#f7f9fc;border-top:1px solid #e8edf5;text-align:center;color:#7b8496;font-size:12px;line-height:1.7">
+      <strong style="color:#46536a">FemoSpace</strong> — a platform by SS Corporate Inc.<br/>
+      <a href="${safeWebsiteUrl}" style="color:#2457c5;text-decoration:none">femospace.space</a>
+    </div>
+  </div>
+</div>`;
+
+        try {
+            const response = await fetch('https://api.resend.com/emails', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ from, to: [user.email], subject, html, text }),
+            });
+
+            if (!response.ok) {
+                const detail = await response.text();
+                this.logger.error(`Welcome email failed for user ${user._id}: ${response.status} ${detail.slice(0, 300)}`);
+                return;
+            }
+
+            await this.userModel.updateOne(
+                { _id: user._id, welcomeEmailSentAt: { $exists: false } },
+                { $set: { welcomeEmailSentAt: new Date() } },
+            ).exec();
+            this.logger.log(`Welcome email sent for user ${user._id}`);
+        } catch (error) {
+            this.logger.error(`Welcome email request failed for user ${user._id}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        }
+    }
+
+    private escapeHtml(value: string): string {
+        return value.replace(/[&<>"']/g, (character) => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;',
+        }[character] || character));
     }
 
     async getFemoMailSuggestions(username: string): Promise<string[]> {
