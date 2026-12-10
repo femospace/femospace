@@ -11,26 +11,39 @@ on:
       - 'apps/backend/**'
       - '.github/workflows/ci.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Report backend workspace vulnerabilities
+      - name: Apply compatible backend security updates
+        working-directory: apps/backend
+        run: npm audit fix --package-lock-only --workspaces=false --legacy-peer-deps
+      - name: Install the exact backend dependency lock
+        working-directory: apps/backend
+        run: npm ci --workspaces=false --legacy-peer-deps
+      - name: Report remaining backend vulnerabilities
+        working-directory: apps/backend
         run: |
-          npm audit --workspace backend --json > backend-audit.json || true
-          node -e "const a=require('./backend-audit.json'); console.log('Backend workspace audit:', JSON.stringify(a.metadata?.vulnerabilities || {}));"
-      - name: Report full monorepo vulnerabilities
+          npm audit --json --workspaces=false > backend-audit.json || true
+          node -e "const a=require('./backend-audit.json'); console.log('Backend dependency audit:', JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [name,v] of Object.entries(a.vulnerabilities || {})) console.log(name + ': ' + v.severity + '; direct=' + v.isDirect + '; fix=' + JSON.stringify(v.fixAvailable));"
+      - name: Run backend tests
+        working-directory: apps/backend
+        run: npm test -- --runInBand
+      - name: Build backend
+        working-directory: apps/backend
+        run: npm run build
+      - name: Commit lockfile updates only after passing tests
+        if: github.event_name == 'push'
         run: |
-          npm audit --json > monorepo-audit.json || true
-          node -e "const a=require('./monorepo-audit.json'); console.log('Monorepo audit:', JSON.stringify(a.metadata?.vulnerabilities || {}));"
-      - run: npm test --workspace backend -- --runInBand
-      - run: npm run build --workspace backend
+          if ! git diff --quiet -- apps/backend/package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add apps/backend/package-lock.json
+            git commit -m "chore(security): update backend dependencies"
+            git push
+          fi
