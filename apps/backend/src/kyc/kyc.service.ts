@@ -59,10 +59,6 @@ export class KycService {
         }
         profile.status = status;
         profile.reviewedBy = adminId;
-        if (status === KYCStatus.APPROVED) {
-            profile.approvedAt = new Date();
-            profile.level = KYCLevel.LEVEL_2; // Move to next level if approved
-        }
         if (reason) {
             profile.rejectionReason = reason;
         }
