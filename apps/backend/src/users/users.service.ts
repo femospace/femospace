@@ -67,8 +67,23 @@ export class UsersService {
         return this.userModel.findOne(filter).exec();
     }
 
+    async isUsernameAvailable(value: string, userId: string): Promise<boolean> {
+        const username = value.trim().replace(/^@/, '').toLowerCase();
+        if (!/^[a-z0-9_]{3,30}$/.test(username)) return false;
+        const existing = await this.userModel.findOne({ _id: { $ne: userId }, username: { $in: [username, `@${username}`] } }).select('_id').lean().exec();
+        return !existing;
+    }
+
     async update(id: string, updateData: Partial<User>): Promise<UserDocument | null> {
         const updates: Record<string, any> = { ...(updateData as Record<string, any>) };
+        // Legal identity details originate from registration and are immutable after signup.
+        for (const key of ['femoId', 'femoMail', 'email', 'profile.firstName', 'profile.lastName', 'profile.birthday', 'profile.gender', 'profile.country']) {
+            delete updates[key];
+        }
+        if (updates.profile && typeof updates.profile === 'object') {
+            for (const key of ['firstName', 'lastName', 'birthday', 'gender', 'country']) delete updates.profile[key];
+            if (Object.keys(updates.profile).length === 0) delete updates.profile;
+        }
         if (typeof updates.username === 'string') {
             const username = updates.username.trim().replace(/^@/, '').toLowerCase();
             if (!/^[a-z0-9_]{3,30}$/.test(username)) {
