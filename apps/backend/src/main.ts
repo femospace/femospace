@@ -1,10 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
-import { NestExpressApplication } from '@nestjs/platform-express';
 import * as cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import * as fs from 'fs';
 import { join } from 'path';
+import * as express from 'express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
@@ -16,7 +16,7 @@ async function bootstrap() {
     }
   });
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  const app = await NestFactory.create(AppModule, { rawBody: true });
 
   app.useGlobalPipes(new ValidationPipe({
     whitelist: true,
@@ -24,14 +24,12 @@ async function bootstrap() {
     forbidNonWhitelisted: true,
   }));
 
-  app.use(cookieParser());
-  app.use(helmet({
+  const expressInstance = app.getHttpAdapter().getInstance();
+  expressInstance.use(cookieParser());
+  expressInstance.use(helmet({
     crossOriginResourcePolicy: false, // Allow local images to be loaded
   }));
-
-  app.useStaticAssets(join(__dirname, '..', 'uploads'), {
-    prefix: '/uploads/',
-  });
+  expressInstance.use('/uploads', express.static(join(__dirname, '..', 'uploads')));
 
   // Enable CORS for frontend
   const allowedOrigins = [
