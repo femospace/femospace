@@ -117,13 +117,15 @@ export class VideosService {
         });
         const savedVideo = await newVideo.save();
         try {
-            await this.postsService.create(creatorId, {
+            const post = await this.postsService.create(creatorId, {
                 ownerType: 'user', ownerId: creatorId,
                 type: data.type === 'reel' ? 'reel' : 'video',
                 content: data.description || data.title,
                 visibility: data.visibility || 'public', status: 'published',
                 media: [{ url: data.url, type: 'video', thumbnailUrl: data.thumbnailUrl || data.url }],
             } as any);
+            savedVideo.postId = (post as any)._id;
+            await savedVideo.save();
         } catch (error) {
             await this.videoModel.findByIdAndDelete(savedVideo._id);
             throw error;
@@ -166,7 +168,12 @@ export class VideosService {
                 visibility: video.visibility,
                 videoId: video._id,
             }).save();
-            await this.videoModel.findByIdAndUpdate(video._id, { liveStreamId: stream._id });
+            const feedPost = await this.postsService.create(userId, {
+                ownerType: 'user', ownerId: userId, type: 'video',
+                content: '🔴 LIVE NOW: ' + video.title, visibility: video.visibility,
+                status: 'published', media: [],
+            } as any);
+            await this.videoModel.findByIdAndUpdate(video._id, { liveStreamId: stream._id, postId: (feedPost as any)._id });
             const credentials = await this.createLiveKitToken(roomName, userId, true);
             return { streamId: String(stream._id), videoId: String(video._id), roomName, ...credentials };
         } catch (error) {
@@ -253,6 +260,35 @@ export class VideosService {
 
     async view(id: string) {
         return this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.views': 1 } }, { new: true });
+    }
+
+    async getVideoComments(id: string, requesterId: string) {
+        const video = await this.findOne(id, requesterId);
+        if (!video.postId) return [];
+        return this.postsService.getComments(String(video.postId));
+    }
+
+    async addVideoComment(id: string, userId: string, content: string, parentId?: string) {
+        const video = await this.findOne(id, userId);
+        if (!video.postId) throw new BadRequestException('Comments are not available for this video');
+        const text = String(content || '').trim();
+        if (!text || text.length > 2000) throw new BadRequestException('Comment must be between 1 and 2000 characters');
+        const comment = await this.postsService.addComment(userId, String(video.postId), text, parentId);
+        await this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.comments': 1 } });
+        return comment;
+    }
+
+    async shareVideo(id: string, userId: string) {
+        const video = await this.findOne(id, userId);
+        await this.postsService.create(userId, {
+            ownerType: 'user', ownerId: userId, type: 'video',
+            content: 'Shared a video: ' + video.title,
+            visibility: 'public', status: 'published',
+            media: [{ url: video.url, type: 'video', thumbnailUrl: video.thumbnailUrl || video.url }],
+            parentId: video.postId,
+        } as any);
+        await this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.shares': 1 } });
+        return { success: true };
     }
 
     async deleteVideo(id: string, userId: string) {
