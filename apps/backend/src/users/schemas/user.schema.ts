@@ -14,6 +14,24 @@ export class Profile {
     @Prop()
     avatarUrl: string;
 
+    @Prop()
+    coverImage: string;
+
+    @Prop()
+    bio: string;
+
+    @Prop()
+    city: string;
+
+    @Prop({ type: [String], default: [] })
+    skills: string[];
+
+    @Prop({ type: Object, default: {} })
+    socials: Record<string, string>;
+
+    @Prop({ default: true })
+    skillsPublic: boolean;
+
     @Prop({ required: true })
     birthday: Date;
 
