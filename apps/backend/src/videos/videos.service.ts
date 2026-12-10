@@ -23,7 +23,7 @@ export class VideosService {
 
     private signedMediaUrl(url?: string) {
         if (!url || !url.includes('/videos/files/')) return url;
-        const secret = process.env.JWT_SECRET;
+        const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
         if (!secret) return url;
         const fileId = url.split('/videos/files/')[1]?.split(/[?#]/)[0];
         if (!fileId) return url;
