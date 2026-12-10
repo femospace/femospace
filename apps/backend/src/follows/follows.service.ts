@@ -78,6 +78,11 @@ export class FollowsService {
       .populate('followerId', 'username avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });
   }
 
+  async getFollowingIds(userId: string): Promise<string[]> {
+    const rows = await this.followsModel.find({ followerId: new Types.ObjectId(userId) }).select('followingId').lean().exec();
+    return rows.map(row => String(row.followingId));
+  }
+
   async getFollowing(userId: string, limit: number = 50, skip: number = 0) {
     return this.followsModel.find({ followerId: new Types.ObjectId(userId) })
       .populate('followingId', 'username avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });

@@ -6,6 +6,7 @@ import { Comment, CommentDocument } from './schemas/comment.schema';
 import { Reaction, ReactionDocument } from './schemas/reaction.schema';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UsersService } from '../users/users.service';
+import { FollowsService } from '../follows/follows.service';
 
 @Injectable()
 export class PostsService {
@@ -14,6 +15,7 @@ export class PostsService {
         @InjectModel(Comment.name) private commentModel: Model<CommentDocument>,
         @InjectModel(Reaction.name) private reactionModel: Model<ReactionDocument>,
         private usersService: UsersService,
+        private followsService: FollowsService,
     ) { }
 
     async create(userId: string, createPostDto: CreatePostDto): Promise<PostDocument> {
@@ -161,17 +163,53 @@ export class PostsService {
             filter.contentSafetyLevel = 'safe';
         }
 
-        return this.postModel
+        const posts = await this.postModel
             .find(filter)
             .sort({ createdAt: -1 })
-            .skip((page - 1) * limit)
-            .limit(limit)
-            .populate({
-                path: 'ownerId',
-                select: 'profile username roles',
-                model: 'User'
-            })
+            .skip((Math.max(1, page) - 1) * Math.min(50, Math.max(1, limit)))
+            .limit(Math.min(50, Math.max(1, limit)))
+            .populate({ path: 'ownerId', select: 'profile username roles isVip isCreatorCertified', model: 'User' })
             .exec();
+        return this.attachViewerState(posts, requesterId);
+    }
+
+    async getFollowingFeed(requesterId: string, page = 1, limit = 10) {
+        const user = await this.usersService.findById(requesterId);
+        const followingIds = await this.followsService.getFollowingIds(requesterId);
+        const ownerIds = [...new Set([requesterId, ...followingIds])].map(id => new Types.ObjectId(id));
+        const filter: any = { ownerId: { $in: ownerIds }, visibility: 'public', status: 'published' };
+        if (user?.isUnder18) filter.contentSafetyLevel = 'safe';
+        const safeLimit = Math.min(50, Math.max(1, limit));
+        const posts = await this.postModel.find(filter).sort({ createdAt: -1 })
+            .skip((Math.max(1, page) - 1) * safeLimit).limit(safeLimit)
+            .populate({ path: 'ownerId', select: 'profile username roles isVip isCreatorCertified', model: 'User' }).exec();
+        return this.attachViewerState(posts, requesterId);
+    }
+
+    async getTrendingFeed(requesterId: string, page = 1, limit = 10) {
+        const user = await this.usersService.findById(requesterId);
+        const filter: any = { visibility: 'public', status: 'published' };
+        if (user?.isUnder18) filter.contentSafetyLevel = 'safe';
+        const safeLimit = Math.min(50, Math.max(1, limit));
+        const posts = await this.postModel.find(filter)
+            .sort({ 'stats.likes': -1, 'stats.views': -1, createdAt: -1 })
+            .skip((Math.max(1, page) - 1) * safeLimit).limit(safeLimit)
+            .populate({ path: 'ownerId', select: 'profile username roles isVip isCreatorCertified', model: 'User' }).exec();
+        return this.attachViewerState(posts, requesterId);
+    }
+
+    private async attachViewerState(posts: any[], requesterId: string) {
+        if (!posts.length) return posts;
+        const postIds = posts.map(post => post._id);
+        const reactions = await this.reactionModel.find({ postId: { $in: postIds }, userId: new Types.ObjectId(requesterId) })
+            .select('postId type').lean().exec();
+        const reactionByPost = new Map(reactions.map(item => [String(item.postId), item.type]));
+        return posts.map(post => {
+            const value: any = post.toObject ? post.toObject() : post;
+            value.viewerReaction = reactionByPost.get(String(post._id)) || null;
+            value.isLiked = value.viewerReaction === 'like';
+            return value;
+        });
     }
 
     async getPostsByUserId(ownerUserId: string, requesterId?: string) {

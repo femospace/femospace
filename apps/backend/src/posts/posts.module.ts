@@ -6,6 +6,7 @@ import { Post, PostSchema } from './schemas/post.schema';
 import { Comment, CommentSchema } from './schemas/comment.schema';
 import { Reaction, ReactionSchema } from './schemas/reaction.schema';
 import { UsersModule } from '../users/users.module';
+import { FollowsModule } from '../follows/follows.module';
 
 @Module({
     imports: [
@@ -15,6 +16,7 @@ import { UsersModule } from '../users/users.module';
             { name: Reaction.name, schema: ReactionSchema },
         ]),
         UsersModule,
+        FollowsModule,
     ],
     controllers: [PostsController],
     providers: [PostsService],
