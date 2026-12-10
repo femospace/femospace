@@ -155,7 +155,7 @@ export class AIService {
             content,
             meta: {
                 creditsUsed: cost,
-                engine: 'gemini-4-hydrogen',
+                engine: 'gemini-3.8-flash',
                 timestamp: new Date().toISOString(),
             },
         };
