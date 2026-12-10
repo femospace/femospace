@@ -14,28 +14,28 @@ export class VideosController {
     @Get('reels')
     @ApiOperation({ summary: 'Get short-form Reels' })
     async getReels(@Request() req: any, @Query() query: VideoQueryDto) {
-        return this.videosService.findAll(req.user.userId, { ...query, type: 'reel' });
+        return this.videosService.findAll(req.user.userId || req.user.id || req.user.sub, { ...query, type: 'reel' });
     }
 
     @UseGuards(JwtAuthGuard)
     @Get('live')
     @ApiOperation({ summary: 'Get active Live Streams' })
     async getLives(@Request() req: any, @Query() query: VideoQueryDto) {
-        return this.videosService.findAll(req.user.userId, { ...query, type: 'live' });
+        return this.videosService.findAll(req.user.userId || req.user.id || req.user.sub, { ...query, type: 'live' });
     }
 
     @UseGuards(JwtAuthGuard)
     @Get()
     @ApiOperation({ summary: 'Get long-form Videos' })
     async getVideos(@Request() req: any, @Query() query: VideoQueryDto) {
-        return this.videosService.findAll(req.user.userId, { ...query, type: 'video' });
+        return this.videosService.findAll(req.user.userId || req.user.id || req.user.sub, query);
     }
 
     @UseGuards(JwtAuthGuard)
     @Post()
     @ApiOperation({ summary: 'Create a new video/reel record' })
     async create(@Request() req: any, @Body() data: CreateVideoDto) {
-        return this.videosService.create(req.user.userId, data);
+        return this.videosService.create(req.user.userId || req.user.id || req.user.sub, data);
     }
 
     @UseGuards(JwtAuthGuard)
@@ -52,12 +52,14 @@ export class VideosController {
         return this.videosService.endLive(id);
     }
 
+    @UseGuards(JwtAuthGuard)
     @Post(':id/like')
     @ApiOperation({ summary: 'Like a video' })
     async like(@Param('id') id: string) {
         return this.videosService.like(id);
     }
 
+    @UseGuards(JwtAuthGuard)
     @Post(':id/view')
     @ApiOperation({ summary: 'Increment view count' })
     async view(@Param('id') id: string) {
