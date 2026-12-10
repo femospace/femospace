@@ -140,6 +140,10 @@ export class User {
     @Prop({ default: false })
     isEmailVerified: boolean;
 
+    // Set only after Resend confirms the post-verification welcome email.
+    @Prop()
+    welcomeEmailSentAt?: Date;
+
     @Prop({ default: false })
     isPhoneVerified: boolean;
 
