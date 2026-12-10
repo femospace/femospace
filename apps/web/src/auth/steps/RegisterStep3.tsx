@@ -34,10 +34,7 @@ const RegisterStep3: React.FC = () => {
   }
 
   useEffect(() => {
-    // Generate initial Femo ID (Mock: Starts from 1050600)
-    const generatedId = 1050600 + Math.floor(Math.random() * 10000);
-    setLocalFemoId(generatedId);
-
+    // Femo ID is assigned by the backend only after successful account creation.
     // Load suggestions based on email username
     const emailUsername = step2Data.email.split('@')[0];
     loadSuggestions(emailUsername);
@@ -88,14 +85,8 @@ const RegisterStep3: React.FC = () => {
         }));
       }
     } catch (error: any) {
-      // Fallback: Assume available if backend is down
-      console.warn("Backend validation failed, assuming available for mock flow.");
-      setFemoMailAvailable(true);
-      setErrors((prev) => {
-        const newErrors = { ...prev };
-        delete newErrors.femoMailName; // Clear error
-        return newErrors;
-      });
+      setFemoMailAvailable(false);
+      setErrors((prev) => ({ ...prev, femoMailName: 'Could not verify availability. Please try again.' }));
     } finally {
       setFemoMailValidating(false);
     }
@@ -148,21 +139,19 @@ const RegisterStep3: React.FC = () => {
     setIsLoading(true);
     try {
       const result = await registrationAPI.step3(sessionToken, formData);
+      if (result.success !== true || !result.femoId || !result.femoMail) throw new Error('The server did not confirm account creation.');
+      setLocalFemoId(result.femoId);
       setFemoId(result.femoId);
       setFemoMail(result.femoMail);
 
       // Show success and redirect to verification
       setTimeout(() => {
         reset();
-        navigate('/auth/verify-email', {
-          state: {
-            email: step2Data.email,
-          },
-        });
+        navigate('/auth/login?registered=true');
       }, 2000);
     } catch (error: any) {
       setErrors({
-        submit: error.response?.data?.message || t('auth.register.credentials.errors.failed'),
+        submit: error.response?.data?.message || error.message || t('auth.register.credentials.errors.failed'),
       });
     } finally {
       setIsLoading(false);
