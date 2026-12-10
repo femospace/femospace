@@ -39,7 +39,6 @@ export class VideosController {
     async uploadVideoFile(@Request() req: any, @UploadedFile() file: Express.Multer.File) {
         if (!file) throw new BadRequestException('Select a valid video or thumbnail file');
         const stream = this.bucket.openUploadStream(file.originalname, {
-            contentType: file.mimetype,
             metadata: { ownerId: req.user.userId || req.user.id || req.user.sub, contentType: file.mimetype },
         });
         await new Promise<void>((resolve, reject) => {
