@@ -6,7 +6,6 @@ import { Post, PostSchema } from './schemas/post.schema';
 import { Comment, CommentSchema } from './schemas/comment.schema';
 import { Reaction, ReactionSchema } from './schemas/reaction.schema';
 import { UsersModule } from '../users/users.module';
-import { Follows, FollowsSchema } from '../follows/schemas/follows.schema';
 import { FollowsModule } from '../follows/follows.module';
 
 @Module({
@@ -15,7 +14,6 @@ import { FollowsModule } from '../follows/follows.module';
             { name: Post.name, schema: PostSchema },
             { name: Comment.name, schema: CommentSchema },
             { name: Reaction.name, schema: ReactionSchema },
-            { name: Follows.name, schema: FollowsSchema },
         ]),
         UsersModule,
         FollowsModule,
