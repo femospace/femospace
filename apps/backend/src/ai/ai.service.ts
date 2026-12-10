@@ -106,12 +106,14 @@ export class AIService {
                 if (aiResponseContent) this.logger.log('Femo AI response generated with Gemini fallback.');
             } catch (error) {
                 this.logger.error(`Gemini fallback failed: ${error instanceof Error ? error.message : 'unknown error'}`);
-                throw new BadGatewayException('Femo AI is temporarily unavailable. Please try again shortly.');
+                await this.walletService.refundAICredits(userId, this.AI_CREDIT_COST, 'Femo AI Chat', 'Both AI providers failed');
+                throw new BadGatewayException('Femo AI is temporarily unavailable. Your credits have been refunded. Please try again shortly.');
             }
         }
 
         if (!aiResponseContent) {
-            throw new BadGatewayException('Femo AI did not return a response. Please try again.');
+            await this.walletService.refundAICredits(userId, this.AI_CREDIT_COST, 'Femo AI Chat', 'AI provider returned an empty response');
+            throw new BadGatewayException('Femo AI did not return a response. Your credits have been refunded. Please try again.');
         }
 
         const aiMessage = new this.messageModel({
@@ -139,7 +141,14 @@ export class AIService {
         if (toolType === 'POST_GEN') systemPrompt = 'You are a social media influencer. Generate an engaging post with emojis and relevant hashtags.';
 
         const prompt = `${systemPrompt}\n\nInput: ${typeof input === 'string' ? input : JSON.stringify(input)}`;
-        const content = await this.geminiService.generateResponse(prompt);
+        let content: string;
+        try {
+            content = await this.geminiService.generateResponse(prompt);
+            if (!content) throw new Error('AI provider returned an empty response');
+        } catch (error) {
+            await this.walletService.refundAICredits(userId, cost, `${toolType} Generation`, 'AI generation failed');
+            throw new BadGatewayException('AI generation failed. Your credits have been refunded. Please try again.');
+        }
 
         return {
             tool: toolType,
