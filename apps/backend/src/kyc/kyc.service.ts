@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { KYCProfile, KYCProfileDocument, KYCStatus, KYCLevel } from './schemas/kyc-profile.schema';
@@ -35,55 +35,25 @@ export class KycService {
             country: dto.country,
         };
 
-        // Basic AML check mock
-        profile.amlCheck = {
-            lastChecked: new Date(),
-            sanctionsList: false,
-            pepMatch: false,
-            watchlistMatch: false,
-        };
-
         await profile.save();
         return profile;
     }
 
-    async uploadDocument(userId: string, type: KYCDocumentType, filePath: string) {
-        const profile = await this.getProfile(userId);
-
-        const doc = await this.documentModel.create({
-            userId,
-            type,
-            filePathEncrypted: this.encryptPath(filePath), // Mock encryption
-            status: KYCDocumentStatus.PENDING,
-            uploadedAt: new Date(),
-        });
-
-        if (profile.status === KYCStatus.NOT_STARTED || profile.status === KYCStatus.REJECTED) {
-            profile.status = KYCStatus.PENDING;
-            await profile.save();
-        }
-
-        return doc;
+    async uploadDocument(_userId: string, _type: KYCDocumentType, _filePath: string) {
+        throw new ServiceUnavailableException('KYC document intake is disabled until secure object storage and encryption are configured');
     }
 
-    async submitLiveness(userId: string, dto: SubmitLivenessDto) {
-        const profile = await this.getProfile(userId);
-        profile.livenessVerification = dto;
-
-        if (dto.faceMatchScore && dto.faceMatchScore > 0.8) {
-            profile.status = KYCStatus.IN_REVIEW;
-        } else {
-            profile.riskScore += 20;
-        }
-
-        await profile.save();
-        return profile;
+    async submitLiveness(_userId: string, _dto: SubmitLivenessDto) {
+        throw new ServiceUnavailableException('Liveness verification is disabled until a trusted verification provider is configured');
     }
 
     async adminReview(userId: string, adminId: string, status: KYCStatus, reason?: string) {
         const profile = await this.profileModel.findOne({ userId });
         if (!profile) throw new NotFoundException('KYC Profile not found');
 
+        if (![KYCStatus.APPROVED, KYCStatus.REJECTED, KYCStatus.REQUIRES_RESUBMISSION].includes(status)) {
+            throw new BadRequestException('Invalid KYC review decision');
+        }
         profile.status = status;
         profile.reviewedBy = adminId;
         if (status === KYCStatus.APPROVED) {
@@ -96,11 +66,6 @@ export class KycService {
 
         await profile.save();
         return profile;
-    }
-
-    private encryptPath(path: string): string {
-        // In production, use AES-256
-        return `ENC:${Buffer.from(path).toString('base64')}`;
     }
 
     async checkMonetizationEligibility(userId: string): Promise<boolean> {
