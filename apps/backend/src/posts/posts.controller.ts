@@ -16,13 +16,13 @@ export class PostsController {
     @Get()
     @UseGuards(JwtAuthGuard)
     getPublicFeed(@Req() req: any, @Query('page') page: string, @Query('limit') limit: string) {
-        return this.postsService.getTrendingFeed(req.user.sub || req.user.userId, parseInt(page) || 1, parseInt(limit) || 10);
+        return this.postsService.getFeed(req.user.sub || req.user.userId, parseInt(page) || 1, parseInt(limit) || 10);
     }
 
     @Get('trending')
     @UseGuards(JwtAuthGuard)
     getTrending(@Req() req: any, @Query('page') page: string, @Query('limit') limit: string) {
-        return this.postsService.getFeed(req.user.sub || req.user.userId, parseInt(page) || 1, parseInt(limit) || 20);
+        return this.postsService.getTrendingFeed(req.user.sub || req.user.userId, parseInt(page) || 1, parseInt(limit) || 10);
     }
 
     @Get('following')
