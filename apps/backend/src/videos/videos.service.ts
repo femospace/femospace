@@ -166,6 +166,7 @@ export class VideosService {
                 visibility: video.visibility,
                 videoId: video._id,
             }).save();
+            await this.videoModel.findByIdAndUpdate(video._id, { liveStreamId: stream._id });
             const credentials = await this.createLiveKitToken(roomName, userId, true);
             return { streamId: String(stream._id), videoId: String(video._id), roomName, ...credentials };
         } catch (error) {
