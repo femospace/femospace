@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Chat, ChatDocument, Message } from './schemas/chat.schema';
@@ -82,6 +82,9 @@ export class ChatService implements OnModuleInit {
     }
 
     async markAsSeen(userId: string, chatId: string) {
+        if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid chat or user identifier');
+        const chat = await this.chatModel.findOne({ _id: chatId, participants: new Types.ObjectId(userId) }).select('_id').exec();
+        if (!chat) throw new NotFoundException('Chat not found or access denied');
         await this.chatModel.findByIdAndUpdate(chatId, {
             $set: { [`unreadCounts.${userId}`]: 0 }
         });
@@ -91,8 +94,12 @@ export class ChatService implements OnModuleInit {
         );
     }
 
-    async getMessages(chatId: string, limit: number = 50) {
-        return this.messageModel.find({ chatId }).sort({ createdAt: -1 }).limit(limit).exec();
+    async getMessages(userId: string, chatId: string, limit: number = 50) {
+        if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid chat or user identifier');
+        const chat = await this.chatModel.findOne({ _id: chatId, participants: new Types.ObjectId(userId) }).select('_id').exec();
+        if (!chat) throw new NotFoundException('Chat not found or access denied');
+        const safeLimit = Number.isFinite(Number(limit)) ? Math.min(100, Math.max(1, Math.floor(Number(limit)))) : 50;
+        return this.messageModel.find({ chatId }).sort({ createdAt: -1 }).limit(safeLimit).exec();
     }
 
     async sendMessage(senderId: string, chatId: string, content: string, type: string = 'text', metadata: any = {}) {
@@ -142,7 +149,7 @@ export class ChatService implements OnModuleInit {
     async addParticipant(chatId: string, userId: string, targetUserId: string) {
         const chat = await this.chatModel.findById(chatId);
         if (!chat) throw new Error('Chat not found');
-        if (!chat.admins.includes(userId) && chat.type !== 'group') throw new Error('Unauthorized');
+        if (chat.type !== 'group' || !chat.admins.some((admin: any) => admin.toString() === userId)) throw new ForbiddenException('Only group admins can add participants');
 
         await this.chatModel.findByIdAndUpdate(chatId, {
             $addToSet: { participants: new Types.ObjectId(targetUserId) }
@@ -153,7 +160,7 @@ export class ChatService implements OnModuleInit {
     async removeParticipant(chatId: string, userId: string, targetUserId: string) {
         const chat = await this.chatModel.findById(chatId);
         if (!chat) throw new Error('Chat not found');
-        if (!chat.admins.includes(userId)) throw new Error('Unauthorized');
+        if (!chat.admins.some((admin: any) => admin.toString() === userId)) throw new ForbiddenException('Only group admins can remove participants');
 
         await this.chatModel.findByIdAndUpdate(chatId, {
             $pull: { participants: new Types.ObjectId(targetUserId), admins: targetUserId }
@@ -162,6 +169,9 @@ export class ChatService implements OnModuleInit {
     }
 
     async leaveChat(chatId: string, userId: string) {
+        if (!Types.ObjectId.isValid(chatId) || !Types.ObjectId.isValid(userId)) throw new BadRequestException('Invalid chat or user identifier');
+        const membership = await this.chatModel.findOne({ _id: chatId, participants: new Types.ObjectId(userId) }).select('_id').exec();
+        if (!membership) throw new NotFoundException('Chat not found or access denied');
         await this.chatModel.findByIdAndUpdate(chatId, {
             $pull: { participants: new Types.ObjectId(userId), admins: userId }
         });
@@ -170,7 +180,9 @@ export class ChatService implements OnModuleInit {
 
     async starMessage(userId: string, messageId: string) {
         const message = await this.messageModel.findById(messageId);
-        if (!message) throw new Error('Message not found');
+        if (!message) throw new NotFoundException('Message not found');
+        const membership = await this.chatModel.findOne({ _id: message.chatId, participants: new Types.ObjectId(userId) }).select('_id').exec();
+        if (!membership) throw new NotFoundException('Chat not found or access denied');
 
         if (message.starredBy.includes(userId)) {
             await this.messageModel.findByIdAndUpdate(messageId, { $pull: { starredBy: userId } });
