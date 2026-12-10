@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { Wallet } from './schemas/wallet.schema';
 import { Transaction, TransactionType, PaymentMethod } from './schemas/transaction.schema';
@@ -11,7 +11,7 @@ export class WalletService {
         @InjectModel(Wallet.name) private walletModel: Model<Wallet>,
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
-        private readonly connection: Connection,
+        @InjectConnection() private readonly connection: Connection,
     ) { }
 
     async getOrCreateWallet(userId: string): Promise<Wallet> {
