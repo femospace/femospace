@@ -1,6 +1,7 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Connection, Model, Types } from 'mongoose';
+import { InjectConnection } from '@nestjs/mongoose';
 import { MonetizationProfile, MonetizationProfileDocument } from './schemas/monetization-profile.schema';
 import { Wallet, WalletDocument } from './schemas/wallet.schema';
 import { Transaction, TransactionDocument } from './schemas/transaction.schema';
@@ -26,6 +27,7 @@ export class MonetizationService {
         @InjectModel(AdImpression.name) private adModel: Model<AdImpressionDocument>,
         @InjectModel(User.name) private userModel: Model<UserDocument>,
         private kycService: KycService,
+        @InjectConnection() private readonly connection: Connection,
     ) { }
 
     async getStats(userId: string) {
@@ -44,46 +46,18 @@ export class MonetizationService {
         return wallet;
     }
 
-    async withdraw(userId: string, dto: WithdrawFundsDto) {
-        const kyc = await this.kycService.getProfile(userId);
-        if (kyc.status !== KYCStatus.APPROVED) {
-            throw new BadRequestException('Identity verification required for withdrawals');
-        }
-        const uId = new Types.ObjectId(userId);
-        const wallet = await this.getWallet(userId);
-
-        if (wallet.cashBalance < dto.amount) {
-            throw new BadRequestException('Insufficient earnings for withdrawal');
-        }
-
-        const payout = new this.payoutModel({
-            userId: uId,
-            amount: dto.amount,
-            method: dto.method,
-            methodDetails: dto.methodDetails,
-            status: 'pending'
-        });
-
-        await this.walletModel.updateOne(
-            { userId: uId },
-            { $inc: { cashBalance: -dto.amount } }
-        );
-
-        await this.transModel.create({
-            fromUserId: uId,
-            amount: dto.amount,
-            type: 'withdrawal',
-            status: 'pending',
-            description: `Withdrawal request via ${dto.method}`,
-            metadata: { method: dto.method }
-        });
-
-        return payout.save();
+    async withdraw(_userId: string, _dto: WithdrawFundsDto) {
+        throw new ServiceUnavailableException('Withdrawals are temporarily disabled until secure admin approval and a verified payout provider are configured');
     }
 
     async enableMonetization(userId: string) {
         const user = await this.userModel.findById(userId);
         if (!user) throw new NotFoundException('User not found');
+
+        const kyc = await this.kycService.getProfile(userId);
+        if (kyc.status !== KYCStatus.APPROVED) {
+            throw new BadRequestException('Approved identity verification is required to enable monetization');
+        }
 
         // Check eligibility: Account age >= 30 days
         const thirtyDaysAgo = new Date();
@@ -103,65 +77,49 @@ export class MonetizationService {
         );
     }
 
-    async buyCoins(userId: string, dto: BuyCoinsDto) {
-        // Stripe integration point: In production, verify dto.paymentMethodId with Stripe
-        const uId = new Types.ObjectId(userId);
-
-        await this.walletModel.updateOne(
-            { userId: uId },
-            { $inc: { coinBalance: dto.amount } },
-            { upsert: true }
-        );
-
-        const trans = new this.transModel({
-            fromUserId: uId,
-            amount: dto.amount,
-            type: 'coin_purchase',
-            status: 'completed',
-            paymentProvider: 'stripe',
-            externalTransactionId: dto.paymentMethodId || `SIM_${Date.now()}`,
-            description: `Purchased ${dto.amount} coins`,
-        });
-        return trans.save();
+    async buyCoins(_userId: string, _dto: BuyCoinsDto) {
+        throw new ServiceUnavailableException('Coin purchases are disabled until a verified payment checkout and webhook flow is configured');
     }
 
     async sendTip(userId: string, dto: SendTipDto) {
+        if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(dto.toUserId) ||
+            !Number.isSafeInteger(dto.amount) || dto.amount < 1) {
+            throw new BadRequestException('Invalid tip sender, recipient, or amount');
+        }
+        if (userId === dto.toUserId) throw new BadRequestException('Cannot tip yourself');
         const fromId = new Types.ObjectId(userId);
         const toId = new Types.ObjectId(dto.toUserId);
-
-        if (userId === dto.toUserId) throw new BadRequestException('Cannot tip yourself');
-
-        const wallet = await this.getWallet(userId);
-        if (wallet.coinBalance < dto.amount) {
-            throw new BadRequestException('Insufficient balance');
-        }
-
         const receiverProfile = await this.profileModel.findOne({ userId: toId });
         if (!receiverProfile || !receiverProfile.isEnabled) {
             throw new BadRequestException('Receiver has not enabled monetization');
         }
-
-        // 1 coin = $0.01USD
         const earning = dto.amount * 0.01;
-
-        await this.walletModel.updateOne({ userId: fromId }, { $inc: { coinBalance: -dto.amount, totalSpent: dto.amount } });
-        await this.walletModel.updateOne(
-            { userId: toId },
-            { $inc: { cashBalance: earning, totalEarned: earning } },
-            { upsert: true }
-        );
-
-        const trans = new this.transModel({
-            fromUserId: fromId,
-            toUserId: toId,
-            amount: dto.amount,
-            netAmount: earning,
-            type: 'gift_send',
-            status: 'completed',
-            description: dto.message || 'Tip from user',
-            metadata: { postId: dto.postId }
-        });
-        return trans.save();
+        const session = await this.connection.startSession();
+        let saved: any;
+        try {
+            await session.withTransaction(async () => {
+                const senderWallet = await this.walletModel.findOneAndUpdate(
+                    { userId: fromId, coinBalance: { $gte: dto.amount } },
+                    { $inc: { coinBalance: -dto.amount, totalSpent: dto.amount } },
+                    { new: true, session },
+                );
+                if (!senderWallet) throw new BadRequestException('Insufficient balance');
+                await this.walletModel.findOneAndUpdate(
+                    { userId: toId },
+                    { $inc: { cashBalance: earning, totalEarned: earning } },
+                    { upsert: true, new: true, setDefaultsOnInsert: true, session },
+                );
+                const [transaction] = await this.transModel.create([{
+                    fromUserId: fromId, toUserId: toId, amount: dto.amount, netAmount: earning,
+                    type: 'gift_send', status: 'completed', description: dto.message || 'Tip from user',
+                    metadata: { postId: dto.postId },
+                }], { session });
+                saved = transaction;
+            });
+            return saved;
+        } finally {
+            await session.endSession();
+        }
     }
 
     async getGifts() {
@@ -169,57 +127,48 @@ export class MonetizationService {
     }
 
     async sendGift(senderId: string, giftId: string, creatorId: string, liveStreamId?: string) {
-        const sId = new Types.ObjectId(senderId);
-        const cId = new Types.ObjectId(creatorId);
-        const gId = new Types.ObjectId(giftId);
-
-        if (senderId === creatorId) throw new BadRequestException('Cannot gift yourself');
-
-        const gift = await this.giftModel.findById(giftId);
-        if (!gift) throw new NotFoundException('Gift not found');
-
-        const senderWallet = await this.getWallet(senderId);
-        if (senderWallet.coinBalance < gift.coinValue) {
-            throw new BadRequestException('Insufficient coins');
+        if (![senderId, giftId, creatorId].every(Types.ObjectId.isValid)) {
+            throw new BadRequestException('Invalid sender, gift, or creator identifier');
         }
-
-        const creatorProfile = await this.profileModel.findOne({ userId: cId });
+        if (senderId === creatorId) throw new BadRequestException('Cannot gift yourself');
+        const gift = await this.giftModel.findById(giftId);
+        if (!gift || !gift.isActive) throw new NotFoundException('Active gift not found');
+        const creatorObjectId = new Types.ObjectId(creatorId);
+        const creatorProfile = await this.profileModel.findOne({ userId: creatorObjectId });
         if (!creatorProfile || !creatorProfile.isEnabled) {
             throw new BadRequestException('Creator has not enabled monetization');
         }
-
-        // Logic: 70% to creator, 30% to platform
-        // 1 coin = $0.01 (Internal conversion rate)
-        const creatorEarning = (gift.coinValue * 0.7) * 0.01;
-        const platformFee = (gift.coinValue * 0.3) * 0.01;
-
-        // Atomic Updates
-        await this.walletModel.updateOne({ userId: sId }, { $inc: { coinBalance: -gift.coinValue, totalSpent: gift.coinValue } });
-        await this.walletModel.updateOne(
-            { userId: cId },
-            { $inc: { cashBalance: creatorEarning, totalEarned: creatorEarning } },
-            { upsert: true }
-        );
-
-        const trans = new this.transModel({
-            fromUserId: sId,
-            toUserId: cId,
-            amount: gift.coinValue,
-            feeAmount: platformFee,
-            netAmount: creatorEarning,
-            type: 'gift_send',
-            status: 'completed',
-            description: `Sent ${gift.name} gift`,
-            metadata: { giftId, liveStreamId }
-        });
-
-        // Trigger Real-time Event (In production, inject Gateway)
-        // this.eventEmitter.emit('gift.sent', { senderId, creatorId, gift });
-
-        return trans.save();
+        const senderObjectId = new Types.ObjectId(senderId);
+        const creatorEarning = gift.coinValue * 0.007;
+        const platformFee = gift.coinValue * 0.003;
+        const session = await this.connection.startSession();
+        let saved: any;
+        try {
+            await session.withTransaction(async () => {
+                const senderWallet = await this.walletModel.findOneAndUpdate(
+                    { userId: senderObjectId, coinBalance: { $gte: gift.coinValue } },
+                    { $inc: { coinBalance: -gift.coinValue, totalSpent: gift.coinValue } },
+                    { new: true, session },
+                );
+                if (!senderWallet) throw new BadRequestException('Insufficient coins');
+                await this.walletModel.findOneAndUpdate(
+                    { userId: creatorObjectId },
+                    { $inc: { cashBalance: creatorEarning, totalEarned: creatorEarning } },
+                    { upsert: true, new: true, setDefaultsOnInsert: true, session },
+                );
+                const [transaction] = await this.transModel.create([{
+                    fromUserId: senderObjectId, toUserId: creatorObjectId,
+                    amount: gift.coinValue, feeAmount: platformFee, netAmount: creatorEarning,
+                    type: 'gift_send', status: 'completed',
+                    description: `Sent ${gift.name} gift`, metadata: { giftId, liveStreamId },
+                }], { session });
+                saved = transaction;
+            });
+            return saved;
+        } finally {
+            await session.endSession();
+        }
     }
-
-    // --- Subscriptions ---
 
     async createTier(creatorId: string, dto: any) {
         return this.tierModel.create({
@@ -232,58 +181,13 @@ export class MonetizationService {
         return this.tierModel.find({ creatorId: new Types.ObjectId(creatorId), isActive: true }).exec();
     }
 
-    async subscribe(userId: string, tierId: string) {
-        const uId = new Types.ObjectId(userId);
-        const tier = await this.tierModel.findById(tierId);
-        if (!tier) throw new NotFoundException('Tier not found');
-
-        // Verify payment via Stripe...
-
-        const now = new Date();
-        const endDate = new Date();
-        endDate.setMonth(now.getMonth() + 1);
-
-        const sub = new this.subModel({
-            userId: uId,
-            creatorId: tier.creatorId,
-            tierId: tier._id,
-            status: 'active',
-            startDate: now,
-            endDate
-        });
-
-        // Split revenue: 70/30
-        const earning = tier.price * 0.7;
-        await this.walletModel.updateOne(
-            { userId: tier.creatorId },
-            { $inc: { cashBalance: earning, totalEarned: earning } },
-            { upsert: true }
-        );
-
-        return sub.save();
+    async subscribe(_userId: string, _tierId: string) {
+        throw new ServiceUnavailableException('Subscriptions are disabled until verified recurring payment and webhook handling are configured');
     }
 
-    // --- Ads ---
-
-    async trackAdImpression(creatorId: string, videoId: string, revenue: number) {
-        // revenue is platform-assigned based on CPM
-        const cId = new Types.ObjectId(creatorId);
-        const creatorShare = revenue * 0.55; // 55% share
-
-        await this.walletModel.updateOne(
-            { userId: cId },
-            { $inc: { cashBalance: creatorShare, totalEarned: creatorShare } },
-            { upsert: true }
-        );
-
-        return this.adModel.create({
-            creatorId: cId,
-            videoId: new Types.ObjectId(videoId),
-            revenue: creatorShare
-        });
+    async trackAdImpression(_creatorId: string, _videoId: string, _revenue: number) {
+        throw new ServiceUnavailableException('Ad revenue crediting is disabled until impressions are server-verified and reconciled');
     }
-
-    // --- Analytics ---
 
     async getEarningsBreakdown(userId: string) {
         const uId = new Types.ObjectId(userId);
