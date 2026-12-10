@@ -8,6 +8,7 @@ import { StudioScene, StudioSceneDocument, StudioSession, StudioSessionDocument 
 import { UsersService } from '../users/users.service';
 import { CreateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { v4 as uuidv4 } from 'uuid';
+import { createHmac } from 'crypto';
 import { PostsService } from '../posts/posts.service';
 
 @Injectable()
@@ -29,6 +30,16 @@ export class VideosService {
         }
     }
 
+    private signedMediaUrl(url?: string) {
+        if (!url || !url.includes('/videos/files/')) return url;
+        const secret = process.env.JWT_SECRET;
+        if (!secret) return url;
+        const fileId = url.split('/videos/files/')[1]?.split(/[?#]/)[0];
+        if (!fileId) return url;
+        const expires = Math.floor(Date.now() / 1000) + 1800;
+        const signature = createHmac('sha256', secret).update(fileId + '.' + expires).digest('hex');
+        return url + '?access=' + expires + '.' + signature;
+    }
     private liveKitConfig() {
         return {
             url: process.env.LIVEKIT_URL,
@@ -84,7 +95,8 @@ export class VideosService {
             const profile: any = (creator as any)?.profile || {};
             return {
                 ...video,
-                videoUrl: video.url,
+                videoUrl: video.visibility === 'private' ? this.signedMediaUrl(video.url) : video.url,
+                thumbnailUrl: video.visibility === 'private' ? this.signedMediaUrl(video.thumbnailUrl) : video.thumbnailUrl,
                 creator: {
                     _id: String(video.creatorId),
                     username: creator?.username || 'creator',
