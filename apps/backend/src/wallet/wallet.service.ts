@@ -203,6 +203,36 @@ export class WalletService {
         }
     }
 
+    async creditVerifiedStripeDeposit(userId: string, amount: number, stripeEventId: string, sessionId: string): Promise<void> {
+        if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0 || amount > 5000 || !stripeEventId || !sessionId) {
+            throw new BadRequestException('Invalid verified payment details');
+        }
+        const session = await this.connection.startSession();
+        try {
+            await session.withTransaction(async () => {
+                const existing = await this.transactionModel.findOne({ 'metadata.stripeEventId': stripeEventId }).session(session);
+                if (existing) return;
+                await this.walletModel.findOneAndUpdate(
+                    { userId: new Types.ObjectId(userId) },
+                    { $inc: { availableBalance: amount } },
+                    { new: true, upsert: true, setDefaultsOnInsert: true, session },
+                );
+                await this.transactionModel.create([{
+                    userId: new Types.ObjectId(userId),
+                    type: 'deposit',
+                    amount,
+                    method: 'stripe',
+                    referenceId: `stripe:${sessionId}`,
+                    description: 'Verified Stripe wallet deposit',
+                    status: 'completed',
+                    metadata: { stripeEventId, stripeSessionId: sessionId, provider: 'stripe' },
+                }], { session });
+            });
+        } finally {
+            await session.endSession();
+        }
+    }
+
     async getTransactions(userId: string): Promise<Transaction[]> {
         const id = Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : userId;
         return await this.transactionModel.find({ userId: id }).sort({ createdAt: -1 });
