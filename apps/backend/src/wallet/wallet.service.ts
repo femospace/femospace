@@ -11,7 +11,6 @@ export class WalletService {
         @InjectModel(Wallet.name) private walletModel: Model<Wallet>,
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
-        @InjectModel(Wallet.name) private readonly walletModelForSession: Model<Wallet>,
         private readonly connection: Connection,
     ) { }
 
