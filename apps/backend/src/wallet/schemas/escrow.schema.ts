@@ -28,3 +28,5 @@ export class Escrow extends Document {
 }
 
 export const EscrowSchema = SchemaFactory.createForClass(Escrow);
+
+EscrowSchema.index({ orderId: 1 }, { unique: true });
