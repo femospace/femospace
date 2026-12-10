@@ -43,6 +43,7 @@ export class AuthService {
                 firstName: user.profile.firstName,
                 lastName: user.profile.lastName,
                 isUnder18: user.isUnder18,
+                roles: user.roles || ['user'],
             },
         };
     }
@@ -107,6 +108,7 @@ export class AuthService {
                 firstName: user.profile.firstName,
                 lastName: user.profile.lastName,
                 isUnder18: user.isUnder18,
+                roles: user.roles || ['user'],
             },
         };
     }
@@ -154,6 +156,7 @@ export class AuthService {
                 firstName: user.profile.firstName,
                 lastName: user.profile.lastName,
                 isUnder18: user.isUnder18,
+                roles: user.roles || ['user'],
             },
         };
     }
@@ -484,6 +487,7 @@ export class AuthService {
                 firstName: user.profile.firstName,
                 lastName: user.profile.lastName,
                 isUnder18: user.isUnder18,
+                roles: user.roles || ['user'],
             },
         };
     }
