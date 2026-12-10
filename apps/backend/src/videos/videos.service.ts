@@ -5,7 +5,7 @@ import { Video, VideoDocument } from './schemas/video.schema';
 import { LiveStream, LiveStreamDocument } from './schemas/live-stream.schema';
 import { StudioScene, StudioSceneDocument, StudioSession, StudioSessionDocument } from './schemas/studio.schema';
 import { UsersService } from '../users/users.service';
-import { CreateVideoDto, VideoQueryDto } from './dto/video.dto';
+import { CreateVideoDto, UpdateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { v4 as uuidv4 } from 'uuid';
 import { createHmac } from 'crypto';
 import { PostsService } from '../posts/posts.service';
@@ -321,6 +321,24 @@ export class VideosService {
         return { success: true };
     }
 
+    async updateVideo(id: string, userId: string, data: UpdateVideoDto) {
+        const video = await this.findOne(id, userId);
+        if (String(video.creatorId) !== userId) throw new ForbiddenException('You can only edit your own videos');
+        const update: any = {};
+        for (const field of ['title', 'description', 'thumbnailUrl', 'tags', 'visibility', 'category']) {
+            if ((data as any)[field] !== undefined) update[field] = (data as any)[field];
+        }
+        if (update.title !== undefined && !String(update.title).trim()) throw new BadRequestException('Video title cannot be empty');
+        await this.videoModel.findByIdAndUpdate(id, { $set: update });
+        if (video.postId) {
+            await this.postsService.updateVideoPost(userId, String(video.postId), {
+                content: (update.description !== undefined ? update.description : video.description) || (update.title !== undefined ? update.title : video.title),
+                visibility: update.visibility || video.visibility,
+                media: [{ url: video.url, type: 'video', thumbnailUrl: update.thumbnailUrl || video.thumbnailUrl || video.url }],
+            });
+        }
+        return this.videoModel.findById(id).exec();
+    }
     async deleteVideo(id: string, userId: string) {
         const video = await this.videoModel.findById(id).exec();
         if (!video) throw new NotFoundException('Video not found');
