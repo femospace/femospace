@@ -278,7 +278,8 @@ export class VideosService {
             await this.postsService.updateVideoPost(requesterId, String(video.postId), {
                 content: video.description || video.title,
                 visibility: video.visibility,
-                media: [{ url: data.url, type: 'video', ...(video.thumbnailUrl ? { thumbnailUrl: video.thumbnailUrl } : {}) }],
+                type: video.type === 'reel' ? 'reel' : 'video',
+                media: [{ url: data.url, type: video.type === 'reel' ? 'reel' : 'video', ...(video.thumbnailUrl ? { thumbnailUrl: video.thumbnailUrl } : {}) }],
             });
         }
         stream.savedVideoId = video._id as any;
