@@ -1,6 +1,6 @@
 import { Injectable, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { User, UserDocument } from './schemas/user.schema';
 import { CreateUserDto } from './dto/create-user.dto';
 import { LegalService } from '../legal/legal.service';
@@ -51,6 +51,8 @@ export class UsersService {
     }
 
     async findById(id: string): Promise<UserDocument | null> {
+        // Non-database identities (for example sys-admin) must never reach Mongoose _id casts.
+        if (typeof id !== 'string' || !Types.ObjectId.isValid(id)) return null;
         return this.userModel.findById(id).exec();
     }
 
@@ -93,6 +95,7 @@ export class UsersService {
     }
 
     async update(id: string, updateData: Partial<User>): Promise<UserDocument | null> {
+        if (typeof id !== 'string' || !Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
         const updates: Record<string, any> = { ...(updateData as Record<string, any>) };
         const bioValue = updates['profile.bio'] ?? updates.profile?.bio;
         if (typeof bioValue === 'string') {
