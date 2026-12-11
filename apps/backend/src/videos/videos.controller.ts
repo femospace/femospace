@@ -54,7 +54,7 @@ export class VideosController {
     @Post('upload')
     @UseInterceptors(FileInterceptor('file', {
         storage: memoryStorage(),
-        limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+        limits: { fileSize: 100 * 1024 * 1024, files: 1 },
         fileFilter: (_req, file, cb) => {
             const allowed = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'image/jpeg', 'image/png', 'image/webp']);
             if (!allowed.has(file.mimetype)) return cb(new BadRequestException('Unsupported video or thumbnail format'), false);
