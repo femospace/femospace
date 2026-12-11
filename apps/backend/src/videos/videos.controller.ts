@@ -139,7 +139,7 @@ export class VideosController {
     @Get('saved')
     @ApiOperation({ summary: 'Get videos and reels saved by the authenticated user' })
     async getSavedVideos(@Request() req: any, @Query() query: VideoQueryDto) {
-        return this.videosService.findAll(this.userId(req), { ...query, savedOnly: true });
+        return this.videosService.findAll(this.userId(req), { ...query, savedOnly: 'true' });
     }
 
     @UseGuards(JwtAuthGuard)
