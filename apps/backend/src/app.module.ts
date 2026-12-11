@@ -77,7 +77,9 @@ import { I18nService } from './common/services/i18n.service';
     SupabaseModule,
     ThrottlerModule.forRoot([{
       ttl: 60000,
-      limit: 10,
+      // The app has many independent API calls per page; 10/min blocked normal follow/profile use.
+      // Keep a sensible per-IP ceiling while preventing routine UI requests from triggering 429s.
+      limit: 120,
     }]),
   ],
   controllers: [AppController],
