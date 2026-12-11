@@ -9,7 +9,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { Video, VideoDocument } from './schemas/video.schema';
-import { Post, PostDocument } from '../posts/schemas/post.schema';
+import { Post as FeedPost, PostDocument } from '../posts/schemas/post.schema';
 import { Connection } from 'mongoose';
 import { GridFSBucket, ObjectId } from 'mongodb';
 import { Response } from 'express';
@@ -23,7 +23,7 @@ export class VideosController {
         private readonly videosService: VideosService,
         @InjectConnection() private readonly connection: Connection,
         @InjectModel(Video.name) private readonly videoModel: Model<VideoDocument>,
-        @InjectModel(Post.name) private readonly postModel: Model<PostDocument>,
+        @InjectModel(FeedPost.name) private readonly postModel: Model<PostDocument>,
     ) { }
 
     private userId(req: any): string {
