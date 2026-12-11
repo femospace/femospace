@@ -260,7 +260,9 @@ export class VideosService {
         if (!stream) throw new NotFoundException('Stream not found');
         if (String(stream.userId) !== requesterId) throw new ForbiddenException('Only the broadcaster can save this recording');
         if (!stream.saveAsVideo) throw new BadRequestException('Recording was not enabled for this live stream');
-        if (stream.status !== 'ended') throw new BadRequestException('End the live stream before saving its recording');
+        // The browser finalizes and uploads its local recording before the LiveKit room is closed.
+        // Allow attachment while the stream is still marked live; the frontend ends it immediately afterward.
+        if (!['live', 'ended'].includes(stream.status)) throw new BadRequestException('This live stream cannot accept a recording in its current state');
         if (!data?.url || !/\/videos\/files\/[a-f0-9]{24}/i.test(data.url)) throw new BadRequestException('A valid uploaded recording URL is required');
         if (!stream.videoId) throw new NotFoundException('Live video record not found');
         const video = await this.videoModel.findById(stream.videoId).exec();
