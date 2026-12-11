@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Request, UploadedFile, UseInterceptors, Res, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { VideosService } from './videos.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -136,6 +137,7 @@ export class VideosController {
     }
 
     @UseGuards(JwtAuthGuard)
+    @Throttle({ default: { limit: 60, ttl: 60000 } })
     @Get('saved')
     @ApiOperation({ summary: 'Get videos and reels saved by the authenticated user' })
     async getSavedVideos(@Request() req: any, @Query() query: VideoQueryDto) {
