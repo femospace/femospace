@@ -89,7 +89,7 @@ export class VideosService {
         const isMinor = user?.isUnder18 || false;
         const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
         const safePage = Math.max(Number(page) || 1, 1);
-        const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }] };
+        const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }], creatorId: { $ne: 'sys-admin' }, url: { $nin: ['', null] } };
         if (type) query.type = type;
         if (type === 'live') query.isLive = true;
         if (isMinor) query.contentSafetyLevel = 'safe';
@@ -253,6 +253,33 @@ export class VideosService {
             if (stream.videoId) await this.videoModel.findByIdAndUpdate(stream.videoId, { isLive: false });
         }
         return { success: true, streamId };
+    }
+
+    async saveLiveRecording(streamId: string, requesterId: string, data: { url: string; duration?: number }) {
+        const stream = await this.liveStreamModel.findById(streamId).exec();
+        if (!stream) throw new NotFoundException('Stream not found');
+        if (String(stream.userId) !== requesterId) throw new ForbiddenException('Only the broadcaster can save this recording');
+        if (!stream.saveAsVideo) throw new BadRequestException('Recording was not enabled for this live stream');
+        if (stream.status !== 'ended') throw new BadRequestException('End the live stream before saving its recording');
+        if (!data?.url || !/\/videos\/files\/[a-f0-9]{24}/i.test(data.url)) throw new BadRequestException('A valid uploaded recording URL is required');
+        if (!stream.videoId) throw new NotFoundException('Live video record not found');
+        const video = await this.videoModel.findById(stream.videoId).exec();
+        if (!video) throw new NotFoundException('Live video record not found');
+        video.url = data.url;
+        video.type = 'video';
+        video.isLive = false;
+        video.duration = Math.max(0, Number(data.duration) || 0);
+        await video.save();
+        if (video.postId) {
+            await this.postsService.updateVideoPost(requesterId, String(video.postId), {
+                content: video.description || video.title,
+                visibility: video.visibility,
+                media: [{ url: data.url, type: 'video', thumbnailUrl: video.thumbnailUrl || data.url }],
+            });
+        }
+        stream.savedVideoId = video._id as any;
+        await stream.save();
+        return { success: true, videoId: String(video._id), url: video.url, type: video.type };
     }
 
     private analyzeContent(data: any): 'safe' | 'restricted' {
