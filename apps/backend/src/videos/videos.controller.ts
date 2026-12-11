@@ -58,8 +58,9 @@ export class VideosController {
         storage: memoryStorage(),
         limits: { fileSize: 100 * 1024 * 1024, files: 1 },
         fileFilter: (_req, file, cb) => {
+            const mimeType = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
             const allowed = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'image/jpeg', 'image/png', 'image/webp']);
-            if (!allowed.has(file.mimetype)) return cb(new BadRequestException('Unsupported video or thumbnail format'), false);
+            if (!allowed.has(mimeType)) return cb(new BadRequestException('Unsupported video or thumbnail format'), false);
             cb(null, true);
         },
     }))
@@ -67,7 +68,7 @@ export class VideosController {
         if (!file) throw new BadRequestException('Select a valid video or thumbnail file');
         const ownerId = this.userId(req);
         const stream = this.bucket.openUploadStream(file.originalname, {
-            metadata: { ownerId, contentType: file.mimetype },
+            metadata: { ownerId, contentType: String(file.mimetype || '').split(';')[0].trim().toLowerCase() },
         });
         await new Promise<void>((resolve, reject) => {
             Readable.from(file.buffer).pipe(stream).on('finish', resolve).on('error', reject);
