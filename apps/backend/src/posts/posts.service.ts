@@ -191,7 +191,9 @@ export class PostsService {
     }
 
     async getFeed(requesterId: string, page: number = 1, limit: number = 10, mode: 'foryou' | 'following' | 'trending' = 'foryou') {
-        const user = await this.usersService.findById(requesterId);
+        const validViewerId = typeof requesterId === 'string' && Types.ObjectId.isValid(requesterId);
+        if (mode === 'following' && !validViewerId) throw new ForbiddenException('A valid signed-in user is required for the following feed');
+        const user = validViewerId ? await this.usersService.findById(requesterId) : null;
         const filter: any = { visibility: 'public', status: 'published' };
         if (user?.isUnder18) filter.contentSafetyLevel = 'safe';
         if (mode === 'following') {
@@ -206,7 +208,7 @@ export class PostsService {
             : query.sort({ createdAt: -1 });
         const posts = await query.skip((Math.max(page, 1) - 1) * safeLimit).limit(safeLimit)
             .populate({ path: 'ownerId', select: 'profile username roles', model: 'User' }).exec();
-        return this.attachViewerState(posts, requesterId);
+        return validViewerId ? this.attachViewerState(posts, requesterId) : posts;
     }
 
     async getTrendingFeed(requesterId: string, page = 1, limit = 10) {
@@ -218,6 +220,7 @@ export class PostsService {
     }
 
     async getPostsByUserId(ownerUserId: string, requesterId?: string) {
+        if (!Types.ObjectId.isValid(ownerUserId)) throw new NotFoundException('Profile not found');
         let isMinorQuery = false;
         if (requesterId) {
             const requester = await this.usersService.findById(requesterId);
@@ -245,6 +248,7 @@ export class PostsService {
     }
 
     async getPostCount(userId: string): Promise<number> {
+        if (!Types.ObjectId.isValid(userId)) return 0;
         return this.postModel.countDocuments({
             ownerId: new Types.ObjectId(userId),
             status: 'published'
