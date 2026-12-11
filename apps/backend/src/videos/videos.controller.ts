@@ -72,7 +72,7 @@ export class VideosController {
         await new Promise<void>((resolve, reject) => {
             Readable.from(file.buffer).pipe(stream).on('finish', resolve).on('error', reject);
         });
-        const baseUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\/$/, '');
+        const baseUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_BACKEND_URL || 'https://femospace.onrender.com').replace(/\/$/, '');
         return { url: `${baseUrl}/videos/files/${stream.id.toString()}`, fileName: file.originalname, size: file.size, mimetype: file.mimetype };
     }
 
