@@ -154,7 +154,7 @@ export class VideosService {
                 type: data.type === 'reel' ? 'reel' : 'video',
                 content: data.description || data.title,
                 visibility: data.visibility || 'public', status: 'published',
-                media: [{ url: data.url, type: 'video', thumbnailUrl: data.thumbnailUrl || data.url }],
+                media: [{ url: data.url, type: 'video', ...(data.thumbnailUrl ? { thumbnailUrl: data.thumbnailUrl } : {}) }],
             } as any);
             savedVideo.postId = (post as any)._id;
             await savedVideo.save();
@@ -271,14 +271,14 @@ export class VideosService {
         // Short live recordings become Reels automatically; longer recordings become Videos.
         // Keep the threshold inclusive so a recording of exactly 90 seconds is a Reel.
         video.duration = Math.max(0, Number(data.duration) || 0);
-        video.type = video.duration > 0 && video.duration <= 90 ? 'reel' : 'video';
+        video.type = video.duration > 0 && video.duration < 90 ? 'reel' : 'video';
         video.isLive = false;
         await video.save();
         if (video.postId) {
             await this.postsService.updateVideoPost(requesterId, String(video.postId), {
                 content: video.description || video.title,
                 visibility: video.visibility,
-                media: [{ url: data.url, type: 'video', thumbnailUrl: video.thumbnailUrl || data.url }],
+                media: [{ url: data.url, type: 'video', ...(video.thumbnailUrl ? { thumbnailUrl: video.thumbnailUrl } : {}) }],
             });
         }
         stream.savedVideoId = video._id as any;
@@ -368,7 +368,7 @@ export class VideosService {
             await this.postsService.updateVideoPost(userId, String(video.postId), {
                 content: (update.description !== undefined ? update.description : video.description) || (update.title !== undefined ? update.title : video.title),
                 visibility: update.visibility || video.visibility,
-                media: [{ url: video.url, type: 'video', thumbnailUrl: update.thumbnailUrl || video.thumbnailUrl || video.url }],
+                media: [{ url: video.url, type: 'video', ...((update.thumbnailUrl || video.thumbnailUrl) ? { thumbnailUrl: update.thumbnailUrl || video.thumbnailUrl } : {}) }],
             });
         }
         return this.videoModel.findById(id).exec();
