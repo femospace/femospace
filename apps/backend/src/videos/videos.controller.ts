@@ -59,13 +59,20 @@ export class VideosController {
         limits: { fileSize: 100 * 1024 * 1024, files: 1 },
         fileFilter: (_req, file, cb) => {
             const mimeType = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
-            const extension = String(file.originalname || '').split('.').pop()?.toLowerCase();
+            const originalName = String(file.originalname || '').trim().toLowerCase();
+            const extension = originalName.includes('.') ? originalName.split('.').pop() || '' : '';
             const videoExtensions = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv', '3gp']);
-            const videoMimeTypes = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v', 'video/x-matroska', 'video/ogg', 'video/3gpp', 'application/octet-stream']);
+            const imageExtensions = new Set(['jpg', 'jpeg', 'png', 'webp']);
             const imageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
-            const isVideo = videoMimeTypes.has(mimeType) && videoExtensions.has(extension || '');
-            const isImage = imageMimeTypes.has(mimeType);
-            if (!isVideo && !isImage) return cb(new BadRequestException('Unsupported video or thumbnail format. Use MP4, WebM, MOV, JPEG, PNG or WebP.'), false);
+            // MediaRecorder implementations differ: some Android browsers label WebM/MKV
+            // blobs as application/octet-stream or vendor MIME types. Trust a known media
+            // extension OR an explicit video MIME type, not an exact MIME/extension pair.
+            const isVideo = videoExtensions.has(extension) || mimeType.startsWith('video/');
+            const isImage = imageMimeTypes.has(mimeType) || imageExtensions.has(extension);
+            if (!isVideo && !isImage) {
+                console.warn('[videos/upload] Rejected media file', { mimeType, originalName, extension });
+                return cb(new BadRequestException('Unsupported video or thumbnail format. Detected: ' + (mimeType || 'unknown MIME type') + ', .' + (extension || 'no extension') + '. Use MP4, WebM, MOV, JPEG, PNG or WebP.'), false);
+            }
             cb(null, true);
         },
     }))
