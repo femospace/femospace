@@ -104,6 +104,6 @@ export class VideoQueryDto {
     trending?: boolean;
 
     @IsOptional()
-    @IsBoolean()
-    savedOnly?: boolean;
+    @IsString()
+    savedOnly?: string;
 }
