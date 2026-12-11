@@ -12,6 +12,7 @@ export class FollowsService {
   ) {}
 
   async follow(followerId: string, followingId: string): Promise<Follows> {
+    if (!Types.ObjectId.isValid(followerId) || !Types.ObjectId.isValid(followingId)) throw new BadRequestException('Invalid user ID');
     if (followerId === followingId) {
       throw new BadRequestException('Cannot follow yourself');
     }
@@ -26,6 +27,7 @@ export class FollowsService {
   }
 
   async unfollow(followerId: string, followingId: string): Promise<boolean> {
+    if (!Types.ObjectId.isValid(followerId) || !Types.ObjectId.isValid(followingId)) throw new BadRequestException('Invalid user ID');
     const result = await this.followsModel.deleteOne({
       followerId: new Types.ObjectId(followerId),
       followingId: new Types.ObjectId(followingId),
@@ -34,6 +36,7 @@ export class FollowsService {
   }
 
   async isFollowing(followerId: string, followingId: string): Promise<boolean> {
+    if (!Types.ObjectId.isValid(followerId) || !Types.ObjectId.isValid(followingId)) return false;
     const follow = await this.followsModel.findOne({
       followerId: new Types.ObjectId(followerId),
       followingId: new Types.ObjectId(followingId),
@@ -74,16 +77,19 @@ export class FollowsService {
   }
 
   async getFollowers(userId: string, limit: number = 50, skip: number = 0) {
+    if (!Types.ObjectId.isValid(userId)) return [];
     return this.followsModel.find({ followingId: new Types.ObjectId(userId) })
       .populate('followerId', 'username avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });
   }
 
   async getFollowingIds(userId: string): Promise<string[]> {
+    if (!Types.ObjectId.isValid(userId)) return [];
     const rows = await this.followsModel.find({ followerId: new Types.ObjectId(userId) }).select('followingId').lean().exec();
     return rows.map(row => String(row.followingId));
   }
 
   async getFollowing(userId: string, limit: number = 50, skip: number = 0) {
+    if (!Types.ObjectId.isValid(userId)) return [];
     return this.followsModel.find({ followerId: new Types.ObjectId(userId) })
       .populate('followingId', 'username avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });
   }
