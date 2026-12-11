@@ -160,6 +160,14 @@ export class VideosController {
     }
 
     @UseGuards(JwtAuthGuard)
+    @Post('live/:id/recording')
+    @ApiOperation({ summary: 'Save the completed live broadcast as a video' })
+    async saveLiveRecording(@Param('id') id: string, @Request() req: any, @Body() data: { url: string; duration?: number }) {
+        await this.assertMediaFileOwner(data?.url, this.userId(req));
+        return this.videosService.saveLiveRecording(id, this.userId(req), data);
+    }
+
+    @UseGuards(JwtAuthGuard)
     @Post('live/:id/end')
     @ApiOperation({ summary: 'End an owned LiveKit broadcast' })
     async endLive(@Param('id') id: string, @Request() req: any) {
