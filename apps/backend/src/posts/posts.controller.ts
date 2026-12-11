@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards, Req } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { PostsService } from './posts.service';
 import { CreatePostDto } from './dto/create-post.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -32,6 +33,7 @@ export class PostsController {
     }
 
     @Get('saved')
+    @Throttle({ default: { limit: 60, ttl: 60000 } })
     @UseGuards(JwtAuthGuard)
     getSaved(@Req() req: any, @Query('page') page: string, @Query('limit') limit: string) {
         return this.postsService.getSavedPosts(req.user.sub || req.user.userId, parseInt(page) || 1, parseInt(limit) || 10);
