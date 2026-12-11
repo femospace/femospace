@@ -268,9 +268,11 @@ export class VideosService {
         const video = await this.videoModel.findById(stream.videoId).exec();
         if (!video) throw new NotFoundException('Live video record not found');
         video.url = data.url;
-        video.type = 'video';
-        video.isLive = false;
+        // Short live recordings become Reels automatically; longer recordings become Videos.
+        // Keep the threshold inclusive so a recording of exactly 90 seconds is a Reel.
         video.duration = Math.max(0, Number(data.duration) || 0);
+        video.type = video.duration > 0 && video.duration <= 90 ? 'reel' : 'video';
+        video.isLive = false;
         await video.save();
         if (video.postId) {
             await this.postsService.updateVideoPost(requesterId, String(video.postId), {
