@@ -9,6 +9,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { Video, VideoDocument } from './schemas/video.schema';
+import { Post, PostDocument } from '../posts/schemas/post.schema';
 import { Connection } from 'mongoose';
 import { GridFSBucket, ObjectId } from 'mongodb';
 import { Response } from 'express';
@@ -22,6 +23,7 @@ export class VideosController {
         private readonly videosService: VideosService,
         @InjectConnection() private readonly connection: Connection,
         @InjectModel(Video.name) private readonly videoModel: Model<VideoDocument>,
+        @InjectModel(Post.name) private readonly postModel: Model<PostDocument>,
     ) { }
 
     private userId(req: any): string {
@@ -81,8 +83,9 @@ export class VideosController {
         const [file] = await this.bucket.find({ _id: objectId }).toArray();
         if (!file) throw new NotFoundException('Media not found');
         const relatedVideos = await this.videoModel.find({ $or: [{ url: { $regex: id } }, { thumbnailUrl: { $regex: id } }] }).select('visibility').lean().exec();
-        if (!relatedVideos.length) throw new NotFoundException('Media not found');
-        const isPublic = relatedVideos.some((item: any) => item.visibility !== 'private');
+        const relatedPosts = await this.postModel.find({ 'media.url': { $regex: id }, status: 'published' }).select('visibility').lean().exec();
+        if (!relatedVideos.length && !relatedPosts.length) throw new NotFoundException('Media not found');
+        const isPublic = relatedVideos.some((item: any) => item.visibility !== 'private') || relatedPosts.some((item: any) => item.visibility === 'public');
         if (!isPublic && !this.verifyMediaAccess(id, req.query?.access)) throw new NotFoundException('Media not found');
         const range = req.headers.range as string | undefined;
         const contentType = file.metadata?.contentType || 'application/octet-stream';
