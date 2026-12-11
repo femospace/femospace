@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit, ForbiddenException, NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Video, VideoDocument } from './schemas/video.schema';
 import { LiveStream, LiveStreamDocument } from './schemas/live-stream.schema';
 import { StudioScene, StudioSceneDocument, StudioSession, StudioSessionDocument } from './schemas/studio.schema';
@@ -83,7 +83,9 @@ export class VideosService {
 
     async findAll(requesterId: string, queryDto: VideoQueryDto) {
         const { type, page = 1, limit = 10, search, tags, trending } = queryDto;
-        const user = await this.usersService.findById(requesterId);
+        // Legacy demo accounts can contain non-ObjectId IDs; avoid Mongoose CastErrors.
+        const requesterIsObjectId = typeof requesterId === 'string' && Types.ObjectId.isValid(requesterId);
+        const user = requesterIsObjectId ? await this.usersService.findById(requesterId) : null;
         const isMinor = user?.isUnder18 || false;
         const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
         const safePage = Math.max(Number(page) || 1, 1);
@@ -105,7 +107,8 @@ export class VideosService {
             this.videoModel.countDocuments(query),
         ]);
         const data = await Promise.all(videos.map(async (video: any) => {
-            const creator = await this.usersService.findById(String(video.creatorId));
+            const creatorId = String(video.creatorId || '');
+            const creator = Types.ObjectId.isValid(creatorId) ? await this.usersService.findById(creatorId) : null;
             const profile: any = (creator as any)?.profile || {};
             const liveStream = video.type === 'live' && video.liveStreamId
                 ? await this.liveStreamModel.findById(video.liveStreamId).select('currentViewers').lean().exec()
