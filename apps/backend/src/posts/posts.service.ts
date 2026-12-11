@@ -89,10 +89,10 @@ export class PostsService {
         return this.postModel.findByIdAndDelete(id).exec();
     }
 
-    async updateVideoPost(userId: string, postId: string, data: { content: string; media: any[]; visibility?: string }) {
+    async updateVideoPost(userId: string, postId: string, data: { content: string; media: any[]; visibility?: string; type?: string }) {
         const post = await this.findById(postId);
         if (String(post.ownerId) !== userId) throw new ForbiddenException('Not authorized to update this video post');
-        return this.postModel.findByIdAndUpdate(postId, { $set: { content: data.content, media: data.media, ...(data.visibility ? { visibility: data.visibility } : {}) } }, { new: true }).exec();
+        return this.postModel.findByIdAndUpdate(postId, { $set: { content: data.content, media: data.media, ...(data.visibility ? { visibility: data.visibility } : {}), ...(data.type ? { type: data.type } : {}) } }, { new: true }).exec();
     }
     async react(userId: string, postId: string, type: string) {
         // Find existing reaction
