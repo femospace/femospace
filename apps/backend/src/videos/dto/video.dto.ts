@@ -102,4 +102,8 @@ export class VideoQueryDto {
     @IsOptional()
     @IsBoolean()
     trending?: boolean;
+
+    @IsOptional()
+    @IsBoolean()
+    savedOnly?: boolean;
 }
