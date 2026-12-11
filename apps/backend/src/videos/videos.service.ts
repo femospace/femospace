@@ -92,7 +92,7 @@ export class VideosService {
         const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }], creatorId: { $ne: 'sys-admin' }, url: { $nin: ['', null] } };
         if (type) query.type = type;
         if (creatorId && Types.ObjectId.isValid(creatorId)) query.creatorId = creatorId;
-        if (savedOnly) query.savedBy = requesterId;
+        if (savedOnly === 'true') query.savedBy = requesterId;
         if (type === 'live') query.isLive = true;
         if (isMinor) query.contentSafetyLevel = 'safe';
         if (search) {
