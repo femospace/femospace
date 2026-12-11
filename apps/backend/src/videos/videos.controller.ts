@@ -59,8 +59,13 @@ export class VideosController {
         limits: { fileSize: 100 * 1024 * 1024, files: 1 },
         fileFilter: (_req, file, cb) => {
             const mimeType = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
-            const allowed = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'image/jpeg', 'image/png', 'image/webp']);
-            if (!allowed.has(mimeType)) return cb(new BadRequestException('Unsupported video or thumbnail format'), false);
+            const extension = String(file.originalname || '').split('.').pop()?.toLowerCase();
+            const videoExtensions = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv', '3gp']);
+            const videoMimeTypes = new Set(['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v', 'video/x-matroska', 'video/ogg', 'video/3gpp', 'application/octet-stream']);
+            const imageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+            const isVideo = videoMimeTypes.has(mimeType) && videoExtensions.has(extension || '');
+            const isImage = imageMimeTypes.has(mimeType);
+            if (!isVideo && !isImage) return cb(new BadRequestException('Unsupported video or thumbnail format. Use MP4, WebM, MOV, JPEG, PNG or WebP.'), false);
             cb(null, true);
         },
     }))
@@ -68,7 +73,20 @@ export class VideosController {
         if (!file) throw new BadRequestException('Select a valid video or thumbnail file');
         const ownerId = this.userId(req);
         const stream = this.bucket.openUploadStream(file.originalname, {
-            metadata: { ownerId, contentType: String(file.mimetype || '').split(';')[0].trim().toLowerCase() },
+            metadata: {
+                ownerId,
+                contentType: (() => {
+                    const mime = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
+                    const ext = String(file.originalname || '').split('.').pop()?.toLowerCase();
+                    if (mime.startsWith('image/')) return mime;
+                    if (mime.startsWith('video/') && mime !== 'video/x-matroska') return mime;
+                    if (ext === 'webm' || ext === 'mkv') return 'video/webm';
+                    if (ext === 'mov') return 'video/quicktime';
+                    if (ext === 'mp4' || ext === 'm4v' || ext === '3gp') return 'video/mp4';
+                    if (ext === 'ogv') return 'video/ogg';
+                    return mime;
+                })(),
+            },
         });
         await new Promise<void>((resolve, reject) => {
             Readable.from(file.buffer).pipe(stream).on('finish', resolve).on('error', reject);
