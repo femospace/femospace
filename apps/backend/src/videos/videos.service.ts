@@ -82,7 +82,7 @@ export class VideosService {
     }
 
     async findAll(requesterId: string, queryDto: VideoQueryDto) {
-        const { type, page = 1, limit = 10, search, tags, trending } = queryDto;
+        const { type, page = 1, limit = 10, search, tags, trending, creatorId } = queryDto;
         // Legacy demo accounts can contain non-ObjectId IDs; avoid Mongoose CastErrors.
         const requesterIsObjectId = typeof requesterId === 'string' && Types.ObjectId.isValid(requesterId);
         const user = requesterIsObjectId ? await this.usersService.findById(requesterId) : null;
@@ -91,6 +91,7 @@ export class VideosService {
         const safePage = Math.max(Number(page) || 1, 1);
         const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }], creatorId: { $ne: 'sys-admin' }, url: { $nin: ['', null] } };
         if (type) query.type = type;
+        if (creatorId && Types.ObjectId.isValid(creatorId)) query.creatorId = creatorId;
         if (type === 'live') query.isLive = true;
         if (isMinor) query.contentSafetyLevel = 'safe';
         if (search) {
