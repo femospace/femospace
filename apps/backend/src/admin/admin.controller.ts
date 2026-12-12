@@ -156,7 +156,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async nextPersonnelCredentials() {
     const counters = this.connection.collection('system_counters');
-    const current: any = await counters.findOne({ _id: 'admin_service_number' });
+    const current: any = await counters.findOne({ _id: 'admin_service_number' } as any);
     const next = current?.value ? current.value + 240 : 2468002000;
     return { serviceNumber: String(next).padStart(12, '0') };
   }
