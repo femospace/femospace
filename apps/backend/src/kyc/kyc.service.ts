@@ -2,8 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableE
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { Model, Types } from 'mongoose';
-import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'crypto';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 import { KYCProfile, KYCProfileDocument, KYCStatus, KYCLevel } from './schemas/kyc-profile.schema';
 import { KYCDocument, KYCDocumentDocument, KYCDocumentType, KYCDocumentStatus } from './schemas/kyc-document.schema';
 import { Notification } from '../notifications/schemas/notification.schema';
@@ -15,8 +14,6 @@ const ADDITIONAL_TYPES = [KYCDocumentType.TAX_FORM, KYCDocumentType.BANK_STATEME
 
 @Injectable()
 export class KycService {
-    private readonly bucket = 'femospace-kyc-private';
-
     constructor(
         @InjectModel(KYCProfile.name) private profileModel: Model<KYCProfileDocument>,
         @InjectModel(KYCDocument.name) private documentModel: Model<KYCDocumentDocument>,
@@ -34,24 +31,6 @@ export class KycService {
         return key;
     }
 
-    private async getStorage(): Promise<SupabaseClient> {
-        const url = this.config.get<string>('SUPABASE_URL');
-        const serviceKey = this.config.get<string>('SUPABASE_SERVICE_ROLE_KEY');
-        if (!url || !serviceKey) throw new ServiceUnavailableException('Private KYC storage is not configured. Add SUPABASE_SERVICE_ROLE_KEY in Render.');
-        const client = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-        const { error: bucketError } = await client.storage.getBucket(this.bucket);
-        if (bucketError) {
-            const { error: createError } = await client.storage.createBucket(this.bucket, {
-                public: false,
-                fileSizeLimit: 10 * 1024 * 1024,
-                allowedMimeTypes: ['application/octet-stream'],
-            });
-            if (createError && !/already exists|duplicate/i.test(createError.message)) {
-                throw new ServiceUnavailableException('Could not initialize private KYC storage: ' + createError.message);
-            }
-        }
-        return client;
-    }
 
     private encrypt(input: Buffer): Buffer {
         const iv = randomBytes(12);
@@ -112,18 +91,11 @@ export class KycService {
             }).lean().exec();
             if (!requested) throw new ForbiddenException('This additional document was not requested by an administrator');
         }
-        const storage = await this.getStorage();
-        const objectKey = String(userId) + '/' + randomUUID();
         const encrypted = this.encrypt(file.buffer);
-        const { error } = await storage.storage.from(this.bucket).upload(objectKey, encrypted, {
-            contentType: 'application/octet-stream',
-            upsert: false,
-        });
-        if (error) throw new ServiceUnavailableException('Secure document upload failed: ' + error.message);
         const document = await this.documentModel.create({
             userId,
             type,
-            filePathEncrypted: objectKey,
+            fileDataEncrypted: encrypted,
             originalName: String(file.originalname || 'document').replace(/[\\/\\r\\n]/g, '_').slice(0, 120),
             mimeType: file.mimetype,
             status: KYCDocumentStatus.PENDING,
@@ -149,10 +121,10 @@ export class KycService {
         if (!Types.ObjectId.isValid(documentId)) throw new BadRequestException('Invalid document id');
         const document: any = await this.documentModel.findById(documentId).lean().exec();
         if (!document) throw new NotFoundException('KYC document not found');
-        const storage = await this.getStorage();
-        const { data, error } = await storage.storage.from(this.bucket).download(document.filePathEncrypted);
-        if (error || !data) throw new ServiceUnavailableException('Could not retrieve private KYC document');
-        const encrypted = Buffer.from(await data.arrayBuffer());
+        if (!document.fileDataEncrypted) {
+            throw new NotFoundException('This legacy KYC file is not stored in MongoDB. Please ask the user to upload it again.');
+        }
+        const encrypted = Buffer.from(document.fileDataEncrypted.buffer || document.fileDataEncrypted);
         return { buffer: this.decrypt(encrypted), mimeType: document.mimeType || 'application/octet-stream', fileName: document.originalName || 'kyc-document' };
     }
 
