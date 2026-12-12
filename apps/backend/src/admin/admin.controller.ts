@@ -318,9 +318,9 @@ export class AdminController {
     ).exec();
     if (verificationType === 'KYC') {
       await this.kycProfiles.findOneAndUpdate(
-        { userId: user._id },
-        { $set: { status: 'PENDING' }, $setOnInsert: { level: 1, riskScore: 0 } },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
+        { userId: user._id } as any,
+        { $set: { status: 'PENDING' }, $setOnInsert: { level: 1, riskScore: 0 } } as any,
+        { new: true, upsert: true, setDefaultsOnInsert: true } as any,
       ).exec();
     }
     const labels: Record<string, string> = { EMAIL: 'Email Verification', PHONE: 'Phone Verification', KYC: 'KYC Verification' };
