@@ -156,9 +156,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         @MessageBody() data: { toUserId: string; chatId: string; signal: any }
     ) {
         await this.chatService.assertCallParticipants(data.chatId, client.data.userId, data.toUserId);
-        const targetSocketId = this.userSocketMap.get(data.toUserId);
-        if (targetSocketId) {
-            this.server.to(targetSocketId).emit('call_accepted', {
+        const targetSocketIds = this.userSocketMap.get(data.toUserId);
+        if (targetSocketIds?.size) {
+            this.server.to(Array.from(targetSocketIds)).emit('call_accepted', {
                 fromUserId: client.data.userId,
                 chatId: data.chatId,
                 signal: data.signal,
@@ -172,9 +172,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         @MessageBody() data: { chatId: string; toUserId: string }
     ) {
         await this.chatService.assertCallParticipants(data.chatId, client.data.userId, data.toUserId);
-        const targetSocketId = this.userSocketMap.get(data.toUserId);
-        if (targetSocketId) {
-            this.server.to(targetSocketId).emit('call_ended', { chatId: data.chatId });
+        const targetSocketIds = this.userSocketMap.get(data.toUserId);
+        if (targetSocketIds?.size) {
+            this.server.to(Array.from(targetSocketIds)).emit('call_ended', { chatId: data.chatId });
         }
     }
 }
