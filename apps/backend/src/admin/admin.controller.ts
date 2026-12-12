@@ -55,7 +55,7 @@ export class AdminController {
       throw new BadRequestException('Resend is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL on Render.');
     }
     const safe = (value: string) => String(value || 'Not available').replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || char));
-    const detailsText = 'Name: ' + userDetails.name + '\\nFemo ID: ' + userDetails.femoId + '\\nFemo Mail: ' + userDetails.femoMail + '\\nUsername: @' + userDetails.username;
+    const detailsText = 'Name: ' + userDetails.name + '\nFemo ID: ' + userDetails.femoId + '\nFemo Mail: ' + userDetails.femoMail + '\nUsername: @' + userDetails.username;
     const html = '<div style="margin:0;padding:32px 12px;background:#eef2f8;font-family:Arial,Helvetica,sans-serif;color:#172033">' +
       '<div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e4e9f2;border-radius:18px;overflow:hidden">' +
       '<div style="padding:42px 38px;background:linear-gradient(135deg,#142653,#294b91);color:#ffffff">' +
@@ -79,7 +79,7 @@ export class AdminController {
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         from, to: [to], subject: 'Verification required: ' + title + ' - FemoSpace',
-        text: title + '\\n\\nHi ' + userDetails.name + ',\\n\\n' + message + '\\n\\n' + detailsText + '\\n\\nContinue to FemoSpace: ' + actionUrl + '\\n\\nThe FemoSpace Team\\nFemoSpace — a platform by SS Corporate Inc.\\nhttps://femospace.space/',
+        text: title + '\n\nHi ' + userDetails.name + ',\n\n' + message + '\n\n' + detailsText + '\n\nContinue to FemoSpace: ' + actionUrl + '\n\nThe FemoSpace Team\nFemoSpace — a platform by SS Corporate Inc.\nhttps://femospace.space/',
         html,
       }),
     });
