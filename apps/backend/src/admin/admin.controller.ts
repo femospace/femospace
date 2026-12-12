@@ -228,4 +228,65 @@ export class AdminController {
     if(!item)throw new NotFoundException('Message not found');return item;
   }
 
+
+  private isTaskApprover(req: any): boolean {
+    return ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(req.user?.adminRole);
+  }
+
+  @Get('tasks')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async listTasks(@Req() req: any) {
+    const id = String(req.user?.adminId || req.user?.sub || '');
+    const filter = this.isTaskApprover(req) ? {} : { $or: [{ status: 'OPEN' }, { assigneeId: id }] };
+    const items = await this.tasks.find(filter).sort({ createdAt: -1 }).lean().exec();
+    return { source: 'mongodb', items, total: items.length };
+  }
+
+  @Post('tasks')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async createTask(@Req() req: any, @Body() body: any) {
+    if (!this.isTaskApprover(req)) throw new ForbiddenException('Only Super Admin and A+ staff can create tasks');
+    if (!body.title?.trim() || !body.description?.trim()) throw new BadRequestException('Task title and description are required');
+    const id = String(req.user?.adminId || req.user?.sub || '');
+    const name = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Admin';
+    return this.tasks.create({ title: body.title.trim(), description: body.description.trim(), createdById: id, createdByName: name, status: 'OPEN' });
+  }
+
+  @Patch('tasks/:id/claim')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async claimTask(@Param('id') id: string, @Req() req: any) {
+    const staffId = String(req.user?.adminId || req.user?.sub || '');
+    const name = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Staff';
+    const item = await this.tasks.findOneAndUpdate({ _id: id, status: 'OPEN' }, { $set: { status: 'IN_PROGRESS', assigneeId: staffId, assigneeName: name } }, { new: true }).lean().exec();
+    if (!item) throw new BadRequestException('This task is no longer available to claim');
+    return item;
+  }
+
+  @Patch('tasks/:id/submit')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async submitTask(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    const staffId = String(req.user?.adminId || req.user?.sub || '');
+    if (typeof body.submission !== 'string' || !body.submission.trim()) throw new BadRequestException('Please add your task result before submitting');
+    const item = await this.tasks.findOneAndUpdate({ _id: id, assigneeId: staffId, status: 'IN_PROGRESS' }, { $set: { status: 'SUBMITTED', submission: body.submission.trim(), submittedAt: new Date() } }, { new: true }).lean().exec();
+    if (!item) throw new ForbiddenException('Only the staff member who claimed this task can submit it');
+    return item;
+  }
+
+  @Patch('tasks/:id/review')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async reviewTask(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!this.isTaskApprover(req)) throw new ForbiddenException('Only Super Admin and A+ staff can approve or reject tasks');
+    if (!['APPROVED','REJECTED'].includes(body.decision)) throw new BadRequestException('Decision must be APPROVED or REJECTED');
+    const reviewerId = String(req.user?.adminId || req.user?.sub || '');
+    const reviewerName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Approver';
+    const item = await this.tasks.findOneAndUpdate({ _id: id, status: 'SUBMITTED' }, { $set: { status: body.decision, reviewNote: String(body.reviewNote || '').trim(), reviewedById: reviewerId, reviewedByName: reviewerName, reviewedAt: new Date() } }, { new: true }).lean().exec();
+    if (!item) throw new BadRequestException('Only submitted tasks can be reviewed');
+    return item;
+  }
+
 }
