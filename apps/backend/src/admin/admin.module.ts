@@ -6,6 +6,8 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { KYCProfile, KYCProfileSchema } from '../kyc/schemas/kyc-profile.schema';
 import { KYCDocument, KYCDocumentSchema } from '../kyc/schemas/kyc-document.schema';
 import { AdminController } from './admin.controller';
+import { AdminStaff, AdminStaffSchema } from './schemas/admin-staff.schema';
+import { AdminMessage, AdminMessageSchema } from './schemas/admin-message.schema';
 
 @Module({
   imports: [
@@ -14,6 +16,8 @@ import { AdminController } from './admin.controller';
       { name: User.name, schema: UserSchema },
       { name: KYCProfile.name, schema: KYCProfileSchema },
       { name: KYCDocument.name, schema: KYCDocumentSchema },
+      { name: AdminStaff.name, schema: AdminStaffSchema },
+      { name: AdminMessage.name, schema: AdminMessageSchema },
     ]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
