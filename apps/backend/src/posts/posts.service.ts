@@ -45,7 +45,7 @@ export class PostsService {
         });
 
         const savedPost = await createdPost.save();
-        if (savedPost.status === 'published' && (savedPost.visibility === 'public' || !savedPost.visibility)) {
+        if ((!savedPost.status || savedPost.status === 'published') && (savedPost.visibility === 'public' || !savedPost.visibility)) {
             const followers = await this.followsService.getFollowers(userId, 1000, 0);
             const senderName = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'Someone';
             const contentType = savedPost.type === 'reel' ? 'reel' : savedPost.type === 'video' ? 'video' : 'post';
