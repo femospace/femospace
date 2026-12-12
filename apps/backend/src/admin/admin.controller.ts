@@ -39,6 +39,33 @@ export class AdminController {
     private readonly audit: AuditService,
   ) {}
 
+  private async sendVerificationEmail(to: string, title: string, message: string, actionUrl: string) {
+    if (!to || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)) {
+      throw new BadRequestException('User does not have a valid email address for verification notices');
+    }
+    const apiKey = this.config.get<string>('RESEND_API_KEY');
+    const from = this.config.get<string>('RESEND_FROM_EMAIL');
+    if (!apiKey || !from) {
+      throw new BadRequestException('Resend is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL on Render.');
+    }
+    const safe = (value: string) => value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || char));
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from, to: [to], subject: 'Action required: ' + title + ' - FemoSpace',
+        text: title + '\\n\\n' + message + '\\n\\nOpen FemoSpace: ' + actionUrl,
+        html: '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:28px;color:#202124"><h2>' + safe(title) + '</h2><p>' + safe(message) + '</p><p><a href="' + safe(actionUrl) + '" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px">Open FemoSpace</a></p><p style="font-size:12px;color:#666">This notice was sent because the FemoSpace team requested an account verification.</p></div>',
+      }),
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new BadRequestException('Resend could not send the verification email: ' + detail.slice(0, 160));
+    }
+    const result: any = await response.json().catch(() => ({}));
+    return { sent: true, id: result.id || null, to };
+  }
+
   private async nextServiceNumber(): Promise<string> {
     const counters = this.connection.collection('system_counters');
     const key = 'admin_service_number';
@@ -326,6 +353,17 @@ export class AdminController {
       ).exec();
     }
     const labels: Record<string, string> = { EMAIL: 'Email Verification', PHONE: 'Phone Verification', KYC: 'KYC Verification' };
+    const emailMessage: Record<string, string> = {
+      EMAIL: 'The FemoSpace team has requested you to verify the email address registered to your account. Sign in and complete the email verification using the code sent to your email.',
+      PHONE: 'The FemoSpace team has requested you to verify the phone number registered to your account. Sign in and complete phone verification using the code sent to your phone.',
+      KYC: 'The FemoSpace team has requested identity (KYC) verification for your account. Sign in to FemoSpace and submit the requested identity information and documents.',
+    };
+    const emailDelivery = await this.sendVerificationEmail(
+      user.email,
+      labels[verificationType],
+      emailMessage[verificationType],
+      verificationType === 'KYC' ? 'https://femospace.space/monetization/kyc' : 'https://femospace.space/verify/contact',
+    );
     await this.notifications.create({
       userId: String(user._id),
       type: `${verificationType.toLowerCase()}_verification_requested`,
@@ -338,7 +376,7 @@ export class AdminController {
       deliveryChannels: ['in-app'],
       isRead: false,
     });
-    return { source: 'mongodb', request, notificationCreated: true };
+    return { source: 'mongodb', request, notificationCreated: true, emailDelivery };
   }
 
 
@@ -366,6 +404,12 @@ export class AdminController {
       { $set: { status: 'ADDITIONAL_DOCUMENTS_REQUESTED' } } as any,
       { new: true } as any,
     ).exec();
+    const emailDelivery = await this.sendVerificationEmail(
+      user.email,
+      'Additional KYC Documents Required',
+      'The FemoSpace team needs additional documents to complete your identity verification: ' + requested.join(', ') + '. Reason: ' + reason + '. Please sign in and upload the requested documents.',
+      'https://femospace.space/monetization/kyc',
+    );
     await this.notifications.create({
       userId: String(user._id),
       type: 'additional_document_required',
@@ -379,7 +423,7 @@ export class AdminController {
       isRead: false,
     });
     await this.audit.log({ userId: String(user._id), action: 'KYC_ADDITIONAL_DOCUMENTS_REQUESTED', category: 'VERIFICATION', metadata: { adminId, documentTypes: requested, reason }, status: 'SUCCESS' });
-    return { source: 'mongodb', request, notificationCreated: true };
+    return { source: 'mongodb', request, notificationCreated: true, emailDelivery };
   }
 
   private isTaskApprover(req: any): boolean {
