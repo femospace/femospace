@@ -33,6 +33,7 @@ async function bootstrap() {
   const allowedOrigins = [
     'https://femospace.space',
     'https://www.femospace.space',
+    'https://femospace-admin.pages.dev',
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:3001',
