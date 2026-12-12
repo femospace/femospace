@@ -1,10 +1,13 @@
 import {
-  Body, Controller, Get, Post, Query, UnauthorizedException, UseGuards,
+  Body, Controller, Get, Post, Patch, Param, Query, UnauthorizedException, UseGuards, ForbiddenException, NotFoundException, BadRequestException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Model } from 'mongoose';
+import { AdminStaff, AdminStaffDocument } from './schemas/admin-staff.schema';
+import { AdminMessage, AdminMessageDocument } from './schemas/admin-message.schema';
+import { SuperAdminGuard } from './super-admin.guard';
 import * as argon2 from 'argon2';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { KYCProfile, KYCProfileDocument } from '../kyc/schemas/kyc-profile.schema';
@@ -19,6 +22,8 @@ export class AdminController {
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     @InjectModel(KYCProfile.name) private readonly kycProfiles: Model<KYCProfileDocument>,
     @InjectModel(KYCDocument.name) private readonly kycDocuments: Model<KYCDocumentDocument>,
+    @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaffDocument>,
+    @InjectModel(AdminMessage.name) private readonly messages: Model<AdminMessageDocument>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
   ) {}
@@ -29,27 +34,23 @@ export class AdminController {
     const lastName = this.config.get<string>('ADMIN_LAST_NAME');
     const serviceNumber = this.config.get<string>('ADMIN_SERVICE_NUMBER');
     const secretHash = this.config.get<string>('ADMIN_SECRET_HASH');
-    if (!firstName || !lastName || !serviceNumber || !secretHash) {
-      throw new UnauthorizedException('Admin authentication is not configured on the server');
-    }
-    const validIdentity =
+    const isSuperIdentity = !!firstName && !!lastName && !!serviceNumber &&
       (body.firstName || '').trim().toLowerCase() === firstName.trim().toLowerCase() &&
       (body.lastName || '').trim().toLowerCase() === lastName.trim().toLowerCase() &&
       (body.serviceNumber || '').trim() === serviceNumber.trim();
-    const validSecret = typeof body.secretKey === 'string' && await argon2.verify(secretHash, body.secretKey);
-    if (!validIdentity || !validSecret) throw new UnauthorizedException('Invalid admin credentials');
-
-    const access_token = await this.jwt.signAsync({
-      sub: 'femospace-super-admin',
-      roles: ['admin'],
-      adminRole: 'SUPER_ADMIN',
-      firstName,
-      lastName,
-    });
-    return {
-      access_token,
-      user: { id: 'femospace-super-admin', firstName, lastName, role: 'SUPER_ADMIN' },
-    };
+    if (isSuperIdentity && secretHash && typeof body.secretKey === 'string' && await argon2.verify(secretHash, body.secretKey)) {
+      const access_token = await this.jwt.signAsync({ sub:'femospace-super-admin', roles:['admin'], adminRole:'SUPER_ADMIN', firstName, lastName });
+      return { access_token, user:{ id:'femospace-super-admin', firstName, lastName, role:'SUPER_ADMIN' } };
+    }
+    const employee = await this.staff.findOne({serviceNumber:(body.serviceNumber||'').trim(),status:'ACTIVE'}).exec();
+    if (employee && employee.firstName.toLowerCase()===(body.firstName||'').trim().toLowerCase() &&
+      employee.lastName.toLowerCase()===(body.lastName||'').trim().toLowerCase() &&
+      typeof body.secretKey==='string' && await argon2.verify(employee.passwordHash,body.secretKey)) {
+      employee.lastLoginAt=new Date(); await employee.save();
+      const access_token=await this.jwt.signAsync({sub:String(employee._id),adminId:String(employee._id),roles:['admin'],adminRole:employee.role,firstName:employee.firstName,lastName:employee.lastName,email:employee.email});
+      return {access_token,user:{id:String(employee._id),firstName:employee.firstName,lastName:employee.lastName,role:employee.role}};
+    }
+    throw new UnauthorizedException('Invalid admin credentials');
   }
 
   @Get('dashboard')
@@ -140,4 +141,45 @@ export class AdminController {
 
     return { source: 'mongodb', items: enrichedItems, total, page, limit, pages: Math.ceil(total / limit) };
   }
+  @Get('personnel')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async listPersonnel(){const items=await this.staff.find().select('-passwordHash').sort({createdAt:-1}).lean().exec();return {source:'mongodb',items,total:items.length};}
+
+  @Post('personnel')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async createPersonnel(@Body() body:any){
+    for(const key of ['firstName','lastName','serviceNumber','email','secretKey','role'])if(typeof body[key]!=='string'||!body[key].trim())throw new BadRequestException(key+' is required');
+    if(!['MANAGER','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'].includes(body.role))throw new BadRequestException('Invalid role');
+    if(body.secretKey.length<12)throw new BadRequestException('Password must contain at least 12 characters');
+    const {secretKey,...details}=body;const created=await this.staff.create({...details,passwordHash:await argon2.hash(secretKey),status:'ACTIVE',hiredAt:body.hiredAt?new Date(body.hiredAt):new Date()});
+    const out=created.toObject();delete (out as any).passwordHash;return out;
+  }
+
+  @Patch('personnel/:id')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async updatePersonnel(@Param('id') id:string,@Body() body:any){
+    const fields=['firstName','lastName','email','phone','role','status','department','jobTitle','address','dateOfBirth','gender','nationalId','emergencyContactName','emergencyContactPhone','education','experience','skills','notes','hiredAt'];
+    const update:any={};for(const key of fields)if(body[key]!==undefined)update[key]=body[key];
+    if(body.secretKey){if(body.secretKey.length<12)throw new BadRequestException('Password must contain at least 12 characters');update.passwordHash=await argon2.hash(body.secretKey);}
+    const item=await this.staff.findByIdAndUpdate(id,{$set:update},{new:true,runValidators:true}).select('-passwordHash').lean().exec();
+    if(!item)throw new NotFoundException('Personnel record not found');return item;
+  }
+
+  @Get('admin-list')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async adminList(){return {source:'mongodb',items:await this.staff.find().select('firstName lastName email serviceNumber role status lastLoginAt').sort({createdAt:-1}).lean().exec()};}
+
+  @Get('messages')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async listAdminMessages(){return {source:'mongodb',items:await this.messages.find().sort({createdAt:-1}).limit(200).lean().exec()};}
+
+  @Post('messages')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async sendAdminMessage(@Body() body:any){
+    if(!body.subject?.trim()||!body.body?.trim())throw new BadRequestException('Subject and message are required');
+    let recipientName='All active admins',recipientId=null;
+    if(body.recipientId){const recipient=await this.staff.findById(body.recipientId).exec();if(!recipient)throw new NotFoundException('Admin recipient not found');recipientName=recipient.firstName+' '+recipient.lastName;recipientId=recipient._id;}
+    return this.messages.create({recipientId,recipientName,subject:body.subject.trim(),body:body.body.trim(),senderName:'Super Admin',senderId:'femospace-super-admin'});
+  }
+
 }
