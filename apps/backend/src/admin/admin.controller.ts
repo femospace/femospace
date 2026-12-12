@@ -58,8 +58,8 @@ export class AdminController {
       employee.lastName.toLowerCase()===(body.lastName||'').trim().toLowerCase() &&
       typeof body.secretKey==='string' && await argon2.verify(employee.passwordHash,body.secretKey)) {
       employee.lastLoginAt=new Date(); await employee.save();
-      const access_token=await this.jwt.signAsync({sub:String(employee._id),adminId:String(employee._id),roles:['admin'],adminRole:employee.role,firstName:employee.firstName,lastName:employee.lastName,email:employee.email});
-      return {access_token,user:{id:String(employee._id),firstName:employee.firstName,lastName:employee.lastName,role:employee.role}};
+      const access_token=await this.jwt.signAsync({sub:String(employee._id),adminId:String(employee._id),roles:['admin'],adminRole:employee.role,department:employee.department||'',jobTitle:employee.jobTitle||'',firstName:employee.firstName,lastName:employee.lastName,email:employee.email});
+      return {access_token,user:{id:String(employee._id),firstName:employee.firstName,lastName:employee.lastName,role:employee.role,department:employee.department||'',jobTitle:employee.jobTitle||''}};
     }
     throw new UnauthorizedException('Invalid admin credentials');
   }
@@ -169,7 +169,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async createPersonnel(@Body() body:any){
     for(const key of ['firstName','lastName','email','role'])if(typeof body[key]!=='string'||!body[key].trim())throw new BadRequestException(key+' is required');
-    if(!['MANAGER','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'].includes(body.role))throw new BadRequestException('Invalid role');
+    if(!['MANAGER_1','MANAGER_2','CEO','ADMIN','MANAGER','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'].includes(body.role))throw new BadRequestException('Invalid role');
     const secretKey = randomBytes(32).toString('base64url');
     const serviceNumber = await this.nextServiceNumber();
     const details = { ...body, serviceNumber };
