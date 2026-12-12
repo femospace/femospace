@@ -99,9 +99,8 @@ export class AdminController {
     const filter: Record<string, any> = {};
     if (search) {
       const normalized = search.replace(/^@/, '').replace(/\s+/g, ' ').trim();
-      const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\\]\\]/g, '\\value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')');
+      const escapeRegex = (value: string) => value.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(escapeRegex(normalized), 'i');
-      const terms = normalized.split(' ').filter(Boolean);
 
       // Search multi-word names as one combined first+last name. This prevents
       // unrelated users matching one word through username and another through surname.
