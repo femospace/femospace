@@ -39,7 +39,13 @@ export class AdminController {
     private readonly audit: AuditService,
   ) {}
 
-  private async sendVerificationEmail(to: string, title: string, message: string, actionUrl: string) {
+  private async sendVerificationEmail(
+    to: string,
+    title: string,
+    message: string,
+    actionUrl: string,
+    userDetails: { name: string; femoId: string; femoMail: string; username: string },
+  ) {
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       throw new BadRequestException('User does not have a valid email address for verification notices');
     }
@@ -48,14 +54,33 @@ export class AdminController {
     if (!apiKey || !from) {
       throw new BadRequestException('Resend is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL on Render.');
     }
-    const safe = (value: string) => value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || char));
+    const safe = (value: string) => String(value || 'Not available').replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || char));
+    const detailsText = 'Name: ' + userDetails.name + '\\nFemo ID: ' + userDetails.femoId + '\\nFemo Mail: ' + userDetails.femoMail + '\\nUsername: @' + userDetails.username;
+    const html = '<div style="margin:0;padding:32px 12px;background:#eef2f8;font-family:Arial,Helvetica,sans-serif;color:#172033">' +
+      '<div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e4e9f2;border-radius:18px;overflow:hidden">' +
+      '<div style="padding:42px 38px;background:linear-gradient(135deg,#142653,#294b91);color:#ffffff">' +
+      '<div style="font-size:13px;letter-spacing:3px;color:#cbd8f5;text-transform:uppercase">Your digital identity starts here</div>' +
+      '<h1 style="font-size:34px;line-height:1.2;margin:22px 0 12px;color:#ffffff">' + safe(title) + '</h1>' +
+      '<p style="font-size:18px;line-height:1.5;margin:0;color:#e7edff">Please review and complete the requested verification for your FemoSpace account.</p></div>' +
+      '<div style="padding:34px 38px 38px"><p style="font-size:17px;line-height:1.6;margin:0 0 20px">Hi <strong>' + safe(userDetails.name) + '</strong>,</p>' +
+      '<p style="font-size:16px;line-height:1.8;color:#526071;margin:0 0 24px">' + safe(message) + '</p>' +
+      '<div style="padding:24px;border:1px solid #e0e7f2;border-radius:16px;background:#f7f9fd;margin:0 0 26px">' +
+      '<h2 style="font-size:23px;color:#142653;margin:0 0 18px">Your FemoSpace identity</h2>' +
+      '<p style="font-size:16px;line-height:1.8;margin:0"><strong>Name:</strong> ' + safe(userDetails.name) + '<br>' +
+      '<strong>Femo ID:</strong> <span style="font-size:20px;font-weight:bold;color:#2460b7">' + safe(userDetails.femoId) + '</span><br>' +
+      '<strong>Femo Mail:</strong> ' + safe(userDetails.femoMail) + '<br>' +
+      '<strong>Username:</strong> @' + safe(userDetails.username) + '</p></div>' +
+      '<p style="text-align:center;margin:28px 0"><a href="' + safe(actionUrl) + '" style="display:inline-block;padding:15px 28px;background:#0877ad;color:#ffffff;text-decoration:none;font-weight:bold;border-radius:28px">Continue to FemoSpace</a></p>' +
+      '<p style="font-size:13px;line-height:1.7;color:#7b8492;margin:22px 0 0">If you did not expect this request, sign in to your account and contact FemoSpace Support. Do not share verification codes with anyone.</p>' +
+      '<div style="border-top:1px solid #e8edf4;margin-top:28px;padding-top:22px;font-size:14px;line-height:1.8;color:#5d6878">' +
+      '<strong style="color:#172033">The FemoSpace Team</strong><br><strong>FemoSpace</strong> — a platform by SS Corporate Inc.<br><a href="https://femospace.space/" style="color:#2460b7;text-decoration:none">femospace.space</a></div></div></div></div>';
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        from, to: [to], subject: 'Action required: ' + title + ' - FemoSpace',
-        text: title + '\n\n' + message + '\n\nOpen FemoSpace: ' + actionUrl,
-        html: '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:28px;color:#202124"><h2>' + safe(title) + '</h2><p>' + safe(message) + '</p><p><a href="' + safe(actionUrl) + '" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px">Open FemoSpace</a></p><p style="font-size:12px;color:#666">This notice was sent because the FemoSpace team requested an account verification.</p></div>',
+        from, to: [to], subject: 'Verification required: ' + title + ' - FemoSpace',
+        text: title + '\\n\\nHi ' + userDetails.name + ',\\n\\n' + message + '\\n\\n' + detailsText + '\\n\\nContinue to FemoSpace: ' + actionUrl + '\\n\\nThe FemoSpace Team\\nFemoSpace — a platform by SS Corporate Inc.\\nhttps://femospace.space/',
+        html,
       }),
     });
     if (!response.ok) {
@@ -333,7 +358,7 @@ export class AdminController {
     if (!['EMAIL', 'PHONE', 'KYC'].includes(verificationType)) {
       throw new BadRequestException('verificationType must be EMAIL, PHONE or KYC');
     }
-    const user = await this.users.findById(id).select('username email femoMail phone isEmailVerified isPhoneVerified').exec();
+    const user = await this.users.findById(id).select('username email femoMail femoId phone isEmailVerified isPhoneVerified profile.firstName profile.lastName').exec();
     if (!user) throw new NotFoundException('User not found');
     if (verificationType === 'EMAIL' && user.isEmailVerified) throw new BadRequestException('This email is already verified');
     if (verificationType === 'PHONE' && (!user.phone?.number || user.isPhoneVerified || user.phone?.verified)) {
@@ -363,6 +388,7 @@ export class AdminController {
       labels[verificationType],
       emailMessage[verificationType],
       verificationType === 'KYC' ? 'https://femospace.space/monetization/kyc' : `https://femospace.space/verify/contact?type=${verificationType.toLowerCase()}`,
+      { name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username, femoId: String(user.femoId ?? 'Not assigned'), femoMail: user.femoMail || 'Not assigned', username: user.username },
     );
     await this.notifications.create({
       userId: String(user._id),
@@ -391,7 +417,7 @@ export class AdminController {
     if (!requested.length) throw new BadRequestException('Choose at least one supported additional document');
     const reason = String(body?.reason || '').trim();
     if (!reason) throw new BadRequestException('A reason is required when requesting additional documents');
-    const user = await this.users.findById(id).select('username email').exec();
+    const user = await this.users.findById(id).select('username email femoMail femoId profile.firstName profile.lastName').exec();
     if (!user) throw new NotFoundException('User not found');
     const adminId = String(req.user?.adminId || req.user?.sub || 'admin');
     const request: any = await this.verificationRequests.findOneAndUpdate(
@@ -409,6 +435,7 @@ export class AdminController {
       'Additional KYC Documents Required',
       'The FemoSpace team needs additional documents to complete your identity verification: ' + requested.join(', ') + '. Reason: ' + reason + '. Please sign in and upload the requested documents.',
       'https://femospace.space/monetization/kyc',
+      { name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username, femoId: String(user.femoId ?? 'Not assigned'), femoMail: user.femoMail || 'Not assigned', username: user.username },
     );
     await this.notifications.create({
       userId: String(user._id),
