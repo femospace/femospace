@@ -1,7 +1,10 @@
-import { Controller, Get, Post, Body, UseGuards, Request, Param, Put } from '@nestjs/common';
+import { Controller, Get, Post, Body, UseGuards, Request, Param, Put, UploadedFile, UseInterceptors, Res } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { Response } from 'express';
 import { KycService } from './kyc.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { SubmitLevel1Dto, SubmitLivenessDto } from './dto/kyc.dto';
+import { SubmitLevel1Dto } from './dto/kyc.dto';
 import { KYCDocumentType } from './schemas/kyc-document.schema';
 import { KYCStatus } from './schemas/kyc-profile.schema';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -23,13 +26,20 @@ export class KycController {
     }
 
     @Post('document/:type')
-    uploadDocument(@Request() req: any, @Param('type') type: KYCDocumentType) {
-        return this.kycService.uploadDocument(req.user.userId, type, '');
+    @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
+    uploadDocument(@Request() req: any, @Param('type') type: KYCDocumentType, @UploadedFile() file: Express.Multer.File) {
+        return this.kycService.uploadDocument(req.user.userId, type, file);
     }
 
-    @Post('liveness')
-    submitLiveness(@Request() req: any, @Body() dto: SubmitLivenessDto) {
-        return this.kycService.submitLiveness(req.user.userId, dto);
+    @Get('admin/document/:id')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    async getAdminDocument(@Param('id') id: string, @Res() res: Response) {
+        const file = await this.kycService.getAdminDocument(id);
+        res.setHeader('Content-Type', file.mimeType);
+        res.setHeader('Content-Disposition', 'inline; filename="' + file.fileName.replace(/[\\"\\r\\n]/g, '_') + '"');
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(file.buffer);
     }
 
     // Admin Endpoints
