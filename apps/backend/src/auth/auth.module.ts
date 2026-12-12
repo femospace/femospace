@@ -13,10 +13,12 @@ import { AuditModule } from '../audit/audit.module';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { RegistrationSessionRecord, RegistrationSessionSchema } from './schemas/registration-session.schema';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
     UsersModule,
+    NotificationsModule,
     SecurityModule,
     AuditModule,
     PassportModule,
