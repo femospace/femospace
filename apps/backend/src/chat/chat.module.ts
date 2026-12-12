@@ -10,10 +10,12 @@ import { AISession, AISessionSchema } from './schemas/ai-session.schema';
 import { ChatGateway } from './chat.gateway';
 import { Call, CallSchema } from './schemas/call.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
     imports: [
         ConfigModule,
+        NotificationsModule,
         JwtModule.registerAsync({
             imports: [ConfigModule],
             useFactory: async (config: ConfigService) => ({ secret: config.get<string>('JWT_ACCESS_SECRET') }),
