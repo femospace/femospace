@@ -58,8 +58,11 @@ export class ChatController {
     @ApiOperation({ summary: 'Upload file for chat' })
     async uploadFile(@UploadedFile() file: Express.Multer.File) {
         if (!file) throw new Error('File upload failed');
+        const configuredBase = process.env.PUBLIC_API_URL || process.env.BACKEND_URL || 'https://femospace.onrender.com';
+        const normalizedBase = configuredBase.endsWith('/') ? configuredBase.slice(0, -1) : configuredBase;
+        const publicBase = normalizedBase.endsWith('/api') ? normalizedBase.slice(0, -4) : normalizedBase;
         return {
-            url: `${(process.env.PUBLIC_API_URL || process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\\/+$/, '').replace(/\\/api$/i, '')}/uploads/chat/${file.filename}`,
+            url: `${publicBase}/uploads/chat/${file.filename}`,
             fileName: file.originalname,
             size: file.size,
             mimetype: file.mimetype
