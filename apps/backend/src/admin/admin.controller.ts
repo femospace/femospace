@@ -98,20 +98,54 @@ export class AdminController {
     const search = q.trim();
     const filter: Record<string, any> = {};
     if (search) {
-      // Match identifiers and profile fields; token matching supports full names.
-      const terms = search.replace(/^@/, '').split(/\s+/).filter(Boolean);
-      const escapeRegex = (value: string) => value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
-      const searchableFields = [
-        'username', 'email', 'femoMail',
-        'profile.firstName', 'profile.lastName',
-        'phone.number', 'phone.countryCode',
+      const normalized = search.replace(/^@/, '').replace(/\\s+/g, ' ').trim();
+      const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&');
+      const regex = new RegExp(escapeRegex(normalized), 'i');
+      const terms = normalized.split(' ').filter(Boolean);
+
+      // Search multi-word names as one combined first+last name. This prevents
+      // unrelated users matching one word through username and another through surname.
+      const alternatives: Record<string, any>[] = [
+        { username: regex },
+        { email: regex },
+        { femoMail: regex },
+        { 'profile.firstName': regex },
+        { 'profile.lastName': regex },
+        {
+          $expr: {
+            $regexMatch: {
+              input: {
+                $concat: [
+                  { $ifNull: ['$profile.firstName', ''] },
+                  ' ',
+                  { $ifNull: ['$profile.lastName', ''] },
+                ],
+              },
+              regex: escapeRegex(normalized),
+              options: 'i',
+            },
+          },
+        },
       ];
-      filter.$and = terms.map((term) => {
-        const regex = new RegExp(escapeRegex(term), 'i');
-        const alternatives: Record<string, any>[] = searchableFields.map((field) => ({ [field]: regex }));
-        if (/^\d+$/.test(term)) alternatives.push({ femoId: Number(term) });
-        return { $or: alternatives };
-      });
+
+      const digits = normalized.replace(/[\\s()+-]/g, '');
+      if (/^\\d+$/.test(digits)) {
+        alternatives.push({ femoId: Number(digits) });
+        alternatives.push({
+          $expr: {
+            $regexMatch: {
+              input: {
+                $concat: [
+                  { $ifNull: ['$phone.countryCode', ''] },
+                  { $ifNull: ['$phone.number', ''] },
+                ],
+              },
+              regex: escapeRegex(digits),
+            },
+          },
+        });
+      }
+      filter.$or = alternatives;
     }
     const [items, total] = await Promise.all([
       this.users.find(filter)
