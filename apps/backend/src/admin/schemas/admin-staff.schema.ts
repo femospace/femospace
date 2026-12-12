@@ -10,7 +10,7 @@ export class AdminStaff {
   @Prop({ required: true, unique: true, lowercase: true, trim: true }) email: string;
   @Prop({ trim: true }) phone?: string;
   @Prop({ required: true }) passwordHash: string;
-  @Prop({ required: true, enum: ['MANAGER','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'] }) role: string;
+  @Prop({ required: true, enum: ['MANAGER_1','MANAGER_2','CEO','ADMIN','MANAGER','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'] }) role: string;
   @Prop({ default: 'ACTIVE', enum: ['ACTIVE','SUSPENDED','PENDING'] }) status: string;
   @Prop({ default: '' }) department?: string;
   @Prop({ default: '' }) jobTitle?: string;
