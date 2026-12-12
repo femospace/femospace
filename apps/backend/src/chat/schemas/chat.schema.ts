@@ -62,7 +62,7 @@ export class Message {
     @Prop({ required: true })
     content: string;
 
-    @Prop({ enum: ['text', 'image', 'video', 'file', 'voice', 'location', 'contact', 'sticker', 'gif'], default: 'text' })
+    @Prop({ enum: ['text', 'image', 'video', 'audio', 'file', 'voice', 'location', 'contact', 'sticker', 'gif'], default: 'text' })
     type: string;
 
     @Prop({ type: Object, default: {} })
