@@ -4,12 +4,15 @@ import { Document, Schema as MongooseSchema } from 'mongoose';
 export type KYCDocumentDocument = KYCDocument & Document;
 
 export enum KYCDocumentType {
-    ID_FRONT = 'ID_FRONT',
-    ID_BACK = 'ID_BACK',
+    DRIVING_LICENSE_FRONT = 'DRIVING_LICENSE_FRONT',
+    DRIVING_LICENSE_BACK = 'DRIVING_LICENSE_BACK',
+    PASSPORT = 'PASSPORT',
+    NIC_FRONT = 'NIC_FRONT',
+    NIC_BACK = 'NIC_BACK',
     SELFIE = 'SELFIE',
-    UTILITY_BILL = 'UTILITY_BILL',
+    TAX_FORM = 'TAX_FORM',
     BANK_STATEMENT = 'BANK_STATEMENT',
-    SOURCE_OF_INCOME = 'SOURCE_OF_INCOME',
+    UTILITY_BILL = 'UTILITY_BILL',
 }
 
 export enum KYCDocumentStatus {
@@ -38,6 +41,12 @@ export class KYCDocument {
 
     @Prop({ type: Date })
     uploadedAt: Date;
+
+    @Prop()
+    originalName?: string;
+
+    @Prop()
+    mimeType?: string;
 }
 
 export const KYCDocumentSchema = SchemaFactory.createForClass(KYCDocument);
