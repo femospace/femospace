@@ -87,9 +87,17 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
             data.type || 'text',
             data.metadata
         );
+        const chat = await this.chatService.getChatById(data.chatId);
+        const recipientIds = (chat?.participants || []).map((id: any) => String(id)).filter((id: string) => id !== senderId);
+        const joinedSockets = await this.server.in(data.chatId).fetchSockets();
+        const recipientIsViewingChat = joinedSockets.some((socket: any) => recipientIds.includes(String(socket.data?.userId || '')));
+        if (recipientIsViewingChat) {
+            const receipt = await this.chatService.markDelivered(data.chatId, String(message._id), String(joinedSockets.find((socket: any) => recipientIds.includes(String(socket.data?.userId || '')))?.data?.userId));
+            if (receipt) Object.assign(message, { status: 'delivered' });
+        }
         this.server.to(data.chatId).emit('new_message', message);
 
-        const chat = await this.chatService.getChatById(data.chatId);
+
         if (chat && chat.type === 'support' && !chat.supportMeta?.assignedAdminId) {
             setTimeout(async () => {
                 const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
