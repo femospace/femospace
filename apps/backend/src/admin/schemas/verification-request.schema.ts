@@ -20,6 +20,9 @@ export class VerificationRequest {
   @Prop()
   reason?: string;
 
+  @Prop({ type: [String], default: [] })
+  requestedDocuments: string[];
+
   @Prop()
   reviewedBy?: string;
 
