@@ -9,6 +9,7 @@ import { CreateVideoDto, UpdateVideoDto, VideoQueryDto } from './dto/video.dto';
 import { v4 as uuidv4 } from 'uuid';
 import { createHmac } from 'crypto';
 import { PostsService } from '../posts/posts.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class VideosService {
@@ -19,6 +20,7 @@ export class VideosService {
         @InjectModel(StudioSession.name) private studioSessionModel: Model<StudioSessionDocument>,
         private usersService: UsersService,
         private postsService: PostsService,
+        private notificationsService: NotificationsService,
     ) { }
 
     private signedMediaUrl(url?: string) {
@@ -313,6 +315,16 @@ export class VideosService {
             return { liked: false };
         }
         await this.videoModel.findByIdAndUpdate(id, { $addToSet: { likes: userId }, $inc: { 'metrics.likes': 1 } });
+        if (String(video.creatorId) !== userId) {
+            const actor = await this.usersService.findById(userId);
+            const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
+            await this.notificationsService.createNotification({
+                userId: String(video.creatorId), type: 'like', category: 'social', title: 'New like',
+                message: `${senderName} liked your ${video.type === 'reel' ? 'reel' : 'video'}.`,
+                senderId: userId, senderName, senderUsername: actor?.username, senderAvatarUrl: actor?.profile?.avatarUrl,
+                entityType: video.type || 'video', entityId: id, priority: 'medium',
+            });
+        }
         return { liked: true };
     }
 
