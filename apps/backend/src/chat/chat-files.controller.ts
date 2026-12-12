@@ -19,7 +19,7 @@ export class ChatFilesController {
         const file = files[0];
         if (!file) throw new NotFoundException('Attachment not found');
 
-        response.setHeader('Content-Type', file.contentType || file.metadata?.contentType || 'application/octet-stream');
+        response.setHeader('Content-Type', file.metadata?.contentType || 'application/octet-stream');
         response.setHeader('Content-Length', String(file.length));
         response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.filename || 'attachment')}`);
         response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
