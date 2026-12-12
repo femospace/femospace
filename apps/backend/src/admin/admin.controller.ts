@@ -150,7 +150,7 @@ export class AdminController {
       this.users.find(filter)
         .select([
           'femoId username email femoMail profile.firstName profile.lastName profile.avatarUrl',
-          'profile.city profile.country profile.gender profile.birthday profile.bio',
+          'profile.city profile.country profile.gender profile.birthday profile.bio profile.coverImage profile.skills',
           'phone.countryCode phone.number phone.verified isPhoneVerified isEmailVerified',
           'roles status createdAt updatedAt lastSeenAt isVip vipExpiresAt isCreatorCertified',
           'isOnboardingCompleted termsAccepted privacyAccepted',
