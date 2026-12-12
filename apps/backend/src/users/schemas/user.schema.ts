@@ -198,6 +198,9 @@ export class User {
     @Prop({ default: false })
     isCreatorCertified: boolean;
 
+    @Prop({ type: Date, default: null, index: true })
+    lastSeenAt?: Date;
+
     @Prop({ default: false })
     isUnder18: boolean;
 
