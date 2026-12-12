@@ -28,7 +28,7 @@ async function bootstrap() {
   expressInstance.use(express.urlencoded({ extended: true, limit: '2mb' }));
   expressInstance.use(cookieParser());
   expressInstance.use(helmet({ crossOriginResourcePolicy: false }));
-  expressInstance.use('/uploads', express.static(uploadRoot, {
+  expressInstance.use('/uploads', express.static(uploadRoot));
     fallthrough: false,
     setHeaders: (res) => {
       res.setHeader('Cache-Control', 'public, max-age=86400');
