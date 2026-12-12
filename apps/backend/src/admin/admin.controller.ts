@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, Post, Query, UnauthorizedException, UseGuards, Req,
+  Body, Controller, Get, Post, Query, UnauthorizedException, UseGuards,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
@@ -7,6 +7,8 @@ import { ConfigService } from '@nestjs/config';
 import { Model } from 'mongoose';
 import * as argon2 from 'argon2';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { KYCProfile, KYCProfileDocument } from '../kyc/schemas/kyc-profile.schema';
+import { KYCDocument, KYCDocumentDocument } from '../kyc/schemas/kyc-document.schema';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -15,6 +17,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 export class AdminController {
   constructor(
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
+    @InjectModel(KYCProfile.name) private readonly kycProfiles: Model<KYCProfileDocument>,
+    @InjectModel(KYCDocument.name) private readonly kycDocuments: Model<KYCDocumentDocument>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
   ) {}
@@ -82,11 +86,21 @@ export class AdminController {
     if (search) {
       const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const regex = new RegExp(escaped, 'i');
-      filter.$or = [{ username: regex }, { email: regex }, { femoMail: regex }, { femoId: Number.isNaN(Number(search)) ? -1 : Number(search) }];
+      filter.$or = [
+        { username: regex }, { email: regex }, { femoMail: regex },
+        { 'phone.number': regex }, { femoId: Number.isNaN(Number(search)) ? -1 : Number(search) },
+      ];
     }
+
     const [items, total] = await Promise.all([
       this.users.find(filter)
-        .select('femoId username email femoMail profile.firstName profile.lastName profile.avatarUrl roles status isEmailVerified createdAt isVip isCreatorCertified')
+        .select([
+          'femoId username email femoMail profile.firstName profile.lastName profile.avatarUrl',
+          'profile.city profile.country profile.gender profile.birthday profile.bio',
+          'phone.countryCode phone.number phone.verified isPhoneVerified isEmailVerified',
+          'roles status createdAt updatedAt lastSeenAt isVip vipExpiresAt isCreatorCertified',
+          'isOnboardingCompleted termsAccepted privacyAccepted',
+        ].join(' '))
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -94,6 +108,36 @@ export class AdminController {
         .exec(),
       this.users.countDocuments(filter).exec(),
     ]);
-    return { source: 'mongodb', items, total, page, limit, pages: Math.ceil(total / limit) };
+
+    const userIds = items.map((user: any) => user._id);
+    const [kycProfiles, documentCounts] = userIds.length
+      ? await Promise.all([
+          this.kycProfiles.find({ userId: { $in: userIds } })
+            .select('userId status level approvedAt createdAt updatedAt submissionCount')
+            .lean().exec(),
+          this.kycDocuments.aggregate([
+            { $match: { userId: { $in: userIds } } },
+            { $group: { _id: '$userId', count: { $sum: 1 } } },
+          ]).exec(),
+        ])
+      : [[], []];
+
+    const kycByUser = new Map(kycProfiles.map((profile: any) => [String(profile.userId), profile]));
+    const docsByUser = new Map(documentCounts.map((entry: any) => [String(entry._id), entry.count]));
+    const enrichedItems = items.map((user: any) => {
+      const kyc: any = kycByUser.get(String(user._id));
+      return {
+        ...user,
+        kyc: {
+          status: kyc?.status || 'NOT_STARTED',
+          level: kyc?.level ?? null,
+          approvedAt: kyc?.approvedAt || null,
+          recordedSubmissions: kyc?.submissionCount ?? null,
+          documentCount: docsByUser.get(String(user._id)) || 0,
+        },
+      };
+    });
+
+    return { source: 'mongodb', items: enrichedItems, total, page, limit, pages: Math.ceil(total / limit) };
   }
 }
