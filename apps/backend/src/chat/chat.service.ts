@@ -108,6 +108,16 @@ export class ChatService implements OnModuleInit {
         );
     }
 
+    async markDelivered(chatId: string, messageId: string, recipientId: string) {
+        if (![chatId, messageId, recipientId].every(Types.ObjectId.isValid)) throw new BadRequestException('Invalid delivery receipt identifiers');
+        await this.assertMember(chatId, recipientId);
+        return this.messageModel.findOneAndUpdate(
+            { _id: messageId, chatId, senderId: { $ne: recipientId }, status: { $ne: 'seen' } },
+            { $set: { status: 'delivered' } },
+            { new: true }
+        ).exec();
+    }
+
     async getMessages(userId: string, chatId: string, limit: number = 50) {
         if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid chat or user identifier');
         const chat = await this.chatModel.findOne({ _id: chatId, participants: new Types.ObjectId(userId) }).select('_id').exec();
