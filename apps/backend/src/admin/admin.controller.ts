@@ -20,6 +20,7 @@ import { Notification, NotificationDocument } from '../notifications/schemas/not
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { AuditService } from '../audit/audit.service';
 
 @Controller('admin')
 export class AdminController {
@@ -35,6 +36,7 @@ export class AdminController {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     @InjectConnection() private readonly connection: Connection,
+    private readonly audit: AuditService,
   ) {}
 
   private async nextServiceNumber(): Promise<string> {
@@ -376,6 +378,7 @@ export class AdminController {
       deliveryChannels: ['in-app'],
       isRead: false,
     });
+    await this.audit.log({ userId: String(user._id), action: 'KYC_ADDITIONAL_DOCUMENTS_REQUESTED', category: 'VERIFICATION', metadata: { adminId, documentTypes: requested, reason }, status: 'SUCCESS' });
     return { source: 'mongodb', request, notificationCreated: true };
   }
 
