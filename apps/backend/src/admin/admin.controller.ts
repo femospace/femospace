@@ -339,6 +339,46 @@ export class AdminController {
     return { source: 'mongodb', request, notificationCreated: true };
   }
 
+
+  @Post('users/:id/kyc/additional-documents')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async requestAdditionalKycDocuments(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    const allowed = ['TAX_FORM', 'BANK_STATEMENT', 'UTILITY_BILL'];
+    const requested = Array.isArray(body?.documentTypes)
+      ? [...new Set(body.documentTypes.map((value: any) => String(value).toUpperCase()).filter((value: string) => allowed.includes(value)))]
+      : [];
+    if (!requested.length) throw new BadRequestException('Choose at least one supported additional document');
+    const reason = String(body?.reason || '').trim();
+    if (!reason) throw new BadRequestException('A reason is required when requesting additional documents');
+    const user = await this.users.findById(id).select('username email').exec();
+    if (!user) throw new NotFoundException('User not found');
+    const adminId = String(req.user?.adminId || req.user?.sub || 'admin');
+    const request: any = await this.verificationRequests.findOneAndUpdate(
+      { userId: user._id, verificationType: 'KYC' },
+      { $set: { status: 'PENDING', requestedBy: adminId, reason, requestedDocuments: requested } },
+      { new: true, upsert: true, setDefaultsOnInsert: true } as any,
+    ).exec();
+    await this.kycProfiles.findOneAndUpdate(
+      { userId: user._id } as any,
+      { $set: { status: 'ADDITIONAL_DOCUMENTS_REQUESTED' } } as any,
+      { new: true } as any,
+    ).exec();
+    await this.notifications.create({
+      userId: String(user._id),
+      type: 'additional_document_required',
+      category: 'system',
+      title: 'Additional KYC Documents Required',
+      message: 'Please submit: ' + requested.join(', ') + '. Reason: ' + reason,
+      entityType: 'verification',
+      entityId: String(request._id),
+      priority: 'high',
+      deliveryChannels: ['in-app'],
+      isRead: false,
+    });
+    return { source: 'mongodb', request, notificationCreated: true };
+  }
+
   private isTaskApprover(req: any): boolean {
     return ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(req.user?.adminRole);
   }
