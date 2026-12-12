@@ -32,6 +32,7 @@ export class UsersService {
             username: this.generateHandle(createUserDto),
             roles: ['user'],
             isUnder18: this.calculateIsUnder18(new Date(createUserDto.birthday)),
+            lastSeenAt: new Date(),
         });
 
         const user = await createdUser.save();
