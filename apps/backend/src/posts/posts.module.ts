@@ -7,6 +7,7 @@ import { Comment, CommentSchema } from './schemas/comment.schema';
 import { Reaction, ReactionSchema } from './schemas/reaction.schema';
 import { UsersModule } from '../users/users.module';
 import { FollowsModule } from '../follows/follows.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
     imports: [
@@ -17,6 +18,7 @@ import { FollowsModule } from '../follows/follows.module';
         ]),
         UsersModule,
         FollowsModule,
+        NotificationsModule,
     ],
     controllers: [PostsController],
     providers: [PostsService],
