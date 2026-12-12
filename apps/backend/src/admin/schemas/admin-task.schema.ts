@@ -8,6 +8,8 @@ export class AdminTask {
   @Prop({ required: true, trim: true }) description: string;
   @Prop({ required: true }) createdById: string;
   @Prop({ required: true }) createdByName: string;
+  @Prop({ default: 'ALL', enum: ['ALL','A_PLUS'] }) assignToGroup: string;
+  @Prop({ default: 'A_PLUS_ALLOWED', enum: ['A_PLUS_ALLOWED','SUPER_ADMIN_ONLY'] }) approvalMode: string;
   @Prop({ default: 'OPEN', enum: ['OPEN','IN_PROGRESS','SUBMITTED','APPROVED','REJECTED'] }) status: string;
   @Prop({ default: null }) assigneeId?: string;
   @Prop({ default: '' }) assigneeName?: string;
