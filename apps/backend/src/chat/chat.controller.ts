@@ -4,7 +4,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ChatService } from './chat.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { diskStorage } from 'multer';
-import { extname } from 'path';
+import { extname, join } from 'path';
 import { randomBytes } from 'crypto';
 
 @ApiTags('Chat & AI')
@@ -41,7 +41,7 @@ export class ChatController {
     @Post('upload')
     @UseInterceptors(FileInterceptor('file', {
         storage: diskStorage({
-            destination: './uploads/chat',
+            destination: join(process.cwd(), 'uploads', 'chat'),
             filename: (_req, file, cb) => {
                 const extension = extname(file.originalname).toLowerCase();
                 return cb(null, `${randomBytes(16).toString('hex')}${extension}`);
@@ -59,7 +59,7 @@ export class ChatController {
     async uploadFile(@UploadedFile() file: Express.Multer.File) {
         if (!file) throw new Error('File upload failed');
         return {
-            url: `${process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL || 'https://femospace.onrender.com'}/uploads/chat/${file.filename}`, // Adjust for production
+            url: `${(process.env.PUBLIC_API_URL || process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\\/+$/, '').replace(/\\/api$/i, '')}/uploads/chat/${file.filename}`,
             fileName: file.originalname,
             size: file.size,
             mimetype: file.mimetype
