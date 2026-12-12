@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { ChatController } from './chat.controller';
+import { ChatFilesController } from './chat-files.controller';
 import { ChatService } from './chat.service';
 import { Chat, ChatSchema, Message, MessageSchema } from './schemas/chat.schema';
 import { AISession, AISessionSchema } from './schemas/ai-session.schema';
@@ -24,7 +25,7 @@ import { Call, CallSchema } from './schemas/call.schema';
             { name: Call.name, schema: CallSchema },
         ]),
     ],
-    controllers: [ChatController],
+    controllers: [ChatController, ChatFilesController],
     providers: [ChatService, ChatGateway],
     exports: [ChatService],
 })
