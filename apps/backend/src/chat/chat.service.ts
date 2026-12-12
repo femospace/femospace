@@ -21,10 +21,42 @@ export class ChatService implements OnModuleInit {
     }
 
     async getChats(userId: string) {
-        return this.chatModel.find({ participants: new Types.ObjectId(userId) })
+        return this.chatModel.find({ participants: new Types.ObjectId(userId), hiddenFor: { $ne: userId } })
             .sort({ updatedAt: -1 })
             .populate('participants', 'username femoId lastSeenAt createdAt profile.firstName profile.lastName profile.avatarUrl')
             .exec();
+    }
+
+    async updateChatSetting(userId: string, chatId: string, key: string, value: any) {
+        const allowed = ['muted', 'pinned', 'archived'];
+        if (!allowed.includes(key)) throw new BadRequestException('Unsupported chat setting');
+        await this.assertMember(chatId, userId);
+        await this.chatModel.updateOne({ _id: chatId }, { $set: { [`userSettings.${userId}.${key}`]: Boolean(value) } }).exec();
+        return { success: true, key, value: Boolean(value) };
+    }
+
+    async deleteChatForMe(userId: string, chatId: string) {
+        await this.assertMember(chatId, userId);
+        await this.chatModel.updateOne({ _id: chatId }, { $addToSet: { hiddenFor: userId } }).exec();
+        return { success: true, scope: 'me' };
+    }
+
+    async clearChatForMe(userId: string, chatId: string) {
+        await this.assertMember(chatId, userId);
+        await this.messageModel.updateMany({ chatId, hiddenFor: { $ne: userId } }, { $addToSet: { hiddenFor: userId } }).exec();
+        return { success: true, scope: 'me' };
+    }
+
+    async setChatBlock(userId: string, chatId: string, blocked: boolean) {
+        const chat = await this.assertMember(chatId, userId);
+        if (chat.type !== 'direct') throw new BadRequestException('Blocking is available for direct chats only');
+        const otherId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== userId);
+        if (!otherId) throw new BadRequestException('Other participant not found');
+        const pair = `${userId}:${otherId}`;
+        await this.chatModel.updateOne({ _id: chatId }, blocked
+            ? { $addToSet: { blockedBy: pair } }
+            : { $pull: { blockedBy: pair } }).exec();
+        return { success: true, blocked };
     }
 
     async getChatById(chatId: string) {
@@ -123,7 +155,7 @@ export class ChatService implements OnModuleInit {
         const chat = await this.chatModel.findOne({ _id: chatId, participants: new Types.ObjectId(userId) }).select('_id').exec();
         if (!chat) throw new NotFoundException('Chat not found or access denied');
         const safeLimit = Number.isFinite(Number(limit)) ? Math.min(100, Math.max(1, Math.floor(Number(limit)))) : 50;
-        return this.messageModel.find({ chatId }).sort({ createdAt: -1 }).limit(safeLimit).exec();
+        return this.messageModel.find({ chatId, hiddenFor: { $ne: userId } }).sort({ createdAt: -1 }).limit(safeLimit).exec();
     }
 
     async sendMessage(senderId: string, chatId: string, content: string, type: string = 'text', metadata: any = {}) {
@@ -133,6 +165,8 @@ export class ChatService implements OnModuleInit {
         } else {
             await this.assertMember(chatId, senderId);
         }
+        const chatForSend = await this.chatModel.findById(chatId).select('participants blockedBy').exec();
+        if (senderId !== 'system_support_bot' && chatForSend?.blockedBy?.some((pair: string) => pair.endsWith(':' + senderId))) throw new ForbiddenException('You are blocked by this user');
         const message = await this.messageModel.create({
             chatId,
             senderId,
