@@ -45,6 +45,15 @@ export class Chat {
     @Prop({ default: false })
     isEncrypted: boolean;
 
+    @Prop({ type: [String], default: [] })
+    hiddenFor: string[];
+
+    @Prop({ type: [String], default: [] })
+    blockedBy: string[];
+
+    @Prop({ type: Map, of: Object, default: {} })
+    userSettings: Map<string, any>;
+
     @Prop({ type: Map, of: Number, default: {} })
     unreadCounts: Map<string, number>; // Local unread count per user
 }
