@@ -60,8 +60,7 @@ export class ChatController {
         if (!file?.buffer?.length) throw new Error('File upload failed: empty attachment');
         const bucket = new GridFSBucket(this.connection.db!, { bucketName: 'chatFiles' });
         const upload = bucket.openUploadStream(file.originalname, {
-            contentType: file.mimetype || 'application/octet-stream',
-            metadata: { originalName: file.originalname, uploadedAt: new Date() }
+            metadata: { originalName: file.originalname, contentType: file.mimetype || 'application/octet-stream', uploadedAt: new Date() }
         });
         await new Promise<void>((resolve, reject) => {
             upload.once('finish', () => resolve());
@@ -69,7 +68,7 @@ export class ChatController {
             Readable.from(file.buffer).pipe(upload);
         });
         const configuredBase = process.env.PUBLIC_API_URL || process.env.BACKEND_URL || 'https://femospace.onrender.com';
-        const normalizedBase = configuredBase.replace(/\\/+$/, '');
+        const normalizedBase = configuredBase.replace(/\/+$/, '');
         const publicBase = normalizedBase.endsWith('/api') ? normalizedBase.slice(0, -4) : normalizedBase;
         return {
             url: `${publicBase}/chat-files/${upload.id.toString()}`,
