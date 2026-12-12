@@ -35,6 +35,7 @@ export class KycService {
             country: dto.country,
         };
 
+        profile.submissionCount = (profile.submissionCount || 0) + 1;
         await profile.save();
         return profile;
     }
