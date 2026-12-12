@@ -15,6 +15,8 @@ import * as argon2 from 'argon2';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { KYCProfile, KYCProfileDocument } from '../kyc/schemas/kyc-profile.schema';
 import { KYCDocument, KYCDocumentDocument } from '../kyc/schemas/kyc-document.schema';
+import { VerificationRequest, VerificationRequestDocument } from './schemas/verification-request.schema';
+import { Notification, NotificationDocument } from '../notifications/schemas/notification.schema';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -28,6 +30,8 @@ export class AdminController {
     @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaffDocument>,
     @InjectModel(AdminMessage.name) private readonly messages: Model<AdminMessageDocument>,
     @InjectModel(AdminTask.name) private readonly tasks: Model<AdminTaskDocument>,
+    @InjectModel(VerificationRequest.name) private readonly verificationRequests: Model<VerificationRequestDocument>,
+    @InjectModel(Notification.name) private readonly notifications: Model<NotificationDocument>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     @InjectConnection() private readonly connection: Connection,
@@ -268,6 +272,72 @@ export class AdminController {
     if(!item)throw new NotFoundException('Message not found');return item;
   }
 
+
+
+  @Get('verifications')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async listVerifications() {
+    const requests = await this.verificationRequests.find()
+      .populate('userId', 'username email femoMail femoId phone profile.firstName profile.lastName')
+      .sort({ createdAt: -1 }).limit(500).lean().exec();
+    const [kycProfiles, kycDocuments] = await Promise.all([
+      this.kycProfiles.find().populate('userId', 'username email femoMail femoId phone profile.firstName profile.lastName').sort({ updatedAt: -1 }).limit(500).lean().exec(),
+      this.kycDocuments.aggregate([
+        { $group: { _id: '$userId', documents: { $push: { type: '$type', status: '$status', uploadedAt: '$uploadedAt' } } } }
+      ]).exec(),
+    ]);
+    const docsByUser = new Map(kycDocuments.map((entry: any) => [String(entry._id), entry.documents]));
+    return {
+      source: 'mongodb',
+      requests,
+      kyc: kycProfiles.map((profile: any) => ({ ...profile, documents: docsByUser.get(String(profile.userId?._id || profile.userId)) || [] })),
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  @Post('users/:id/verification-request')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async requestUserVerification(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    const verificationType = String(body?.verificationType || '').toUpperCase();
+    if (!['EMAIL', 'PHONE', 'KYC'].includes(verificationType)) {
+      throw new BadRequestException('verificationType must be EMAIL, PHONE or KYC');
+    }
+    const user = await this.users.findById(id).select('username email femoMail phone isEmailVerified isPhoneVerified').exec();
+    if (!user) throw new NotFoundException('User not found');
+    if (verificationType === 'EMAIL' && user.isEmailVerified) throw new BadRequestException('This email is already verified');
+    if (verificationType === 'PHONE' && (!user.phone?.number || user.isPhoneVerified || user.phone?.verified)) {
+      throw new BadRequestException(!user.phone?.number ? 'User has no phone number on record' : 'This phone is already verified');
+    }
+    const adminId = String(req.user?.adminId || req.user?.sub || 'admin');
+    const request = await this.verificationRequests.findOneAndUpdate(
+      { userId: user._id, verificationType, status: 'PENDING' },
+      { $set: { requestedBy: adminId, reason: String(body?.reason || '').trim() } },
+      { new: true, upsert: true, setDefaultsOnInsert: true },
+    ).exec();
+    if (verificationType === 'KYC') {
+      await this.kycProfiles.findOneAndUpdate(
+        { userId: user._id },
+        { $set: { status: 'PENDING' }, $setOnInsert: { level: 1, riskScore: 0 } },
+        { new: true, upsert: true, setDefaultsOnInsert: true },
+      ).exec();
+    }
+    const labels: Record<string, string> = { EMAIL: 'Email Verification', PHONE: 'Phone Verification', KYC: 'KYC Verification' };
+    await this.notifications.create({
+      userId: String(user._id),
+      type: `${verificationType.toLowerCase()}_verification_requested`,
+      category: 'system',
+      title: `${labels[verificationType]} Requested`,
+      message: 'Please open this notification and complete the requested verification.',
+      entityType: 'verification',
+      entityId: String(request._id),
+      priority: 'high',
+      deliveryChannels: ['in-app'],
+      isRead: false,
+    });
+    return { source: 'mongodb', request, notificationCreated: true };
+  }
 
   private isTaskApprover(req: any): boolean {
     return ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(req.user?.adminRole);
