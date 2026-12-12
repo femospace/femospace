@@ -284,7 +284,7 @@ export class AdminController {
     const [kycProfiles, kycDocuments] = await Promise.all([
       this.kycProfiles.find().populate('userId', 'username email femoMail femoId phone profile.firstName profile.lastName').sort({ updatedAt: -1 }).limit(500).lean().exec(),
       this.kycDocuments.aggregate([
-        { $group: { _id: '$userId', documents: { $push: { type: '$type', status: '$status', uploadedAt: '$uploadedAt' } } } }
+        { $group: { _id: '$userId', documents: { $push: { _id: '$_id', type: '$type', status: '$status', uploadedAt: '$uploadedAt', originalName: '$originalName', mimeType: '$mimeType' } } } }
       ]).exec(),
     ]);
     const docsByUser = new Map(kycDocuments.map((entry: any) => [String(entry._id), entry.documents]));
