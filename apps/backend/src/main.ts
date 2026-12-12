@@ -32,7 +32,7 @@ async function bootstrap() {
   expressInstance.use(helmet({
     crossOriginResourcePolicy: false, // Allow local images to be loaded
   }));
-  expressInstance.use('/uploads', express.static(join(__dirname, '..', 'uploads')));
+  expressInstance.use('/uploads', express.static(uploadRoot, {\n    fallthrough: false,\n    setHeaders: (res, filePath) => {\n      // Allow browsers to render uploaded media inline; downloads remain controlled by the client.\n      res.setHeader('Cache-Control', 'public, max-age=86400');\n    },\n  }));
 
   // Enable CORS for frontend
   const allowedOrigins = [
