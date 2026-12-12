@@ -7,6 +7,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { KYCProfile, KYCProfileDocument, KYCStatus, KYCLevel } from './schemas/kyc-profile.schema';
 import { KYCDocument, KYCDocumentDocument, KYCDocumentType, KYCDocumentStatus } from './schemas/kyc-document.schema';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AuditService } from '../audit/audit.service';
 import { SubmitLevel1Dto } from './dto/kyc.dto';
 
 const PRIMARY_TYPES = [KYCDocumentType.DRIVING_LICENSE_FRONT, KYCDocumentType.PASSPORT, KYCDocumentType.NIC_FRONT];
@@ -23,6 +24,7 @@ export class KycService {
         private readonly config: ConfigService,
         @InjectModel('VerificationRequest') private verificationRequests: Model<any>,
         private readonly notifications: NotificationsService,
+        private readonly audit: AuditService,
     ) { }
 
     private getEncryptionKey(): Buffer {
@@ -133,6 +135,7 @@ export class KycService {
         const hasSelfie = allDocs.some((doc: any) => doc.type === KYCDocumentType.SELFIE);
         profile.status = hasIdentity && hasSelfie ? KYCStatus.DOCUMENTS_SUBMITTED : KYCStatus.PENDING;
         await profile.save();
+        await this.audit.log({ userId, action: 'KYC_DOCUMENT_UPLOADED', category: 'VERIFICATION', metadata: { documentType: type, documentId: String(document._id) }, status: 'SUCCESS' });
         if (ADDITIONAL_TYPES.includes(type)) {
             await this.verificationRequests.updateOne(
                 { userId, verificationType: 'KYC', status: 'PENDING' },
@@ -187,6 +190,7 @@ export class KycService {
                 ? { type: 'kyc_rejected', title: 'KYC Verification Rejected', message: 'Your KYC verification was rejected. Reason: ' + (reason || 'Please contact support.') }
                 : { type: 'document_resubmission_required', title: 'KYC Documents Need Resubmission', message: 'Please review and resubmit your KYC documents. Reason: ' + (reason || 'Please check the requested documents.') };
         await this.notifications.createNotification({ userId, type: notice.type, category: 'system', title: notice.title, message: notice.message, entityType: 'verification', entityId: String(profile._id), priority: 'high' });
+        await this.audit.log({ userId, action: 'KYC_REVIEW_' + status, category: 'VERIFICATION', metadata: { reviewerId: adminId, reason: reason || '' }, status: status === KYCStatus.APPROVED ? 'SUCCESS' : 'WARNING' });
         return profile;
     }
 
