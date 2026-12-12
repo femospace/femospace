@@ -251,7 +251,9 @@ export class AdminController {
     if (!body.title?.trim() || !body.description?.trim()) throw new BadRequestException('Task title and description are required');
     const id = String(req.user?.adminId || req.user?.sub || '');
     const name = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Admin';
-    return this.tasks.create({ title: body.title.trim(), description: body.description.trim(), createdById: id, createdByName: name, status: 'OPEN' });
+    const isSuperAdmin = req.user?.adminRole === 'SUPER_ADMIN';
+    const assignToGroup = isSuperAdmin && body.assignToGroup === 'A_PLUS' ? 'A_PLUS' : 'ALL';
+    return this.tasks.create({ title: body.title.trim(), description: body.description.trim(), createdById: id, createdByName: name, assignToGroup, approvalMode: isSuperAdmin && assignToGroup === 'A_PLUS' ? 'SUPER_ADMIN_ONLY' : 'A_PLUS_ALLOWED', status: 'OPEN' });
   }
 
   @Patch('tasks/:id/claim')
@@ -260,7 +262,11 @@ export class AdminController {
   async claimTask(@Param('id') id: string, @Req() req: any) {
     const staffId = String(req.user?.adminId || req.user?.sub || '');
     const name = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Staff';
-    const item = await this.tasks.findOneAndUpdate({ _id: id, status: 'OPEN' }, { $set: { status: 'IN_PROGRESS', assigneeId: staffId, assigneeName: name } }, { new: true }).lean().exec();
+    const role = String(req.user?.adminRole || '');
+    const isAPlus = ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(role);
+    const eligibility: any = { _id: id, status: 'OPEN' };
+    if (!isAPlus) eligibility.assignToGroup = { $ne: 'A_PLUS' };
+    const item = await this.tasks.findOneAndUpdate(eligibility, { $set: { status: 'IN_PROGRESS', assigneeId: staffId, assigneeName: name } }, { new: true }).lean().exec();
     if (!item) throw new BadRequestException('This task is no longer available to claim');
     return item;
   }
@@ -282,9 +288,16 @@ export class AdminController {
   async reviewTask(@Param('id') id: string, @Req() req: any, @Body() body: any) {
     if (!this.isTaskApprover(req)) throw new ForbiddenException('Only Super Admin and A+ staff can approve or reject tasks');
     if (!['APPROVED','REJECTED'].includes(body.decision)) throw new BadRequestException('Decision must be APPROVED or REJECTED');
+    const existing = await this.tasks.findOne({ _id: id, status: 'SUBMITTED' }).select('approvalMode').lean().exec();
+    if (!existing) throw new BadRequestException('Only submitted tasks can be reviewed');
+    if (existing.approvalMode === 'SUPER_ADMIN_ONLY' && req.user?.adminRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('This task was assigned by Super Admin and can only be approved by Super Admin');
+    }
     const reviewerId = String(req.user?.adminId || req.user?.sub || '');
     const reviewerName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Approver';
-    const item = await this.tasks.findOneAndUpdate({ _id: id, status: 'SUBMITTED' }, { $set: { status: body.decision, reviewNote: String(body.reviewNote || '').trim(), reviewedById: reviewerId, reviewedByName: reviewerName, reviewedAt: new Date() } }, { new: true }).lean().exec();
+    const reviewFilter: any = { _id: id, status: 'SUBMITTED' };
+    if (existing.approvalMode === 'SUPER_ADMIN_ONLY') reviewFilter.approvalMode = 'SUPER_ADMIN_ONLY';
+    const item = await this.tasks.findOneAndUpdate(reviewFilter, { $set: { status: body.decision, reviewNote: String(body.reviewNote || '').trim(), reviewedById: reviewerId, reviewedByName: reviewerName, reviewedAt: new Date() } }, { new: true }).lean().exec();
     if (!item) throw new BadRequestException('Only submitted tasks can be reviewed');
     return item;
   }
