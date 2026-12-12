@@ -30,8 +30,13 @@ export class KYCDocument {
     @Prop({ type: String, enum: KYCDocumentType, required: true })
     type: KYCDocumentType;
 
-    @Prop({ required: true })
-    filePathEncrypted: string;
+    // AES-256-GCM encrypted file bytes stored directly in MongoDB.
+    @Prop({ type: Buffer, required: false, select: false })
+    fileDataEncrypted?: Buffer;
+
+    // Retained only to identify legacy records created by the previous external-storage implementation.
+    @Prop({ required: false, select: false })
+    filePathEncrypted?: string;
 
     @Prop({ type: String, enum: KYCDocumentStatus, default: KYCDocumentStatus.PENDING })
     status: KYCDocumentStatus;
