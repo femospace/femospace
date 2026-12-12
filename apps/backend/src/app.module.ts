@@ -32,6 +32,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { I18nMiddleware } from './common/middleware/i18n.middleware';
 import { I18nService } from './common/services/i18n.service';
 import { AdminModule } from './admin/admin.module';
+import { VerificationModule } from './verification/verification.module';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { AdminModule } from './admin/admin.module';
     }),
     UsersModule,
     AdminModule,
+    VerificationModule,
     AuthModule,
     LegalModule,
     FeedModule,
