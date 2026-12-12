@@ -312,7 +312,7 @@ export class AdminController {
     if (verificationType === 'PHONE' && (!user.phone?.number || user.isPhoneVerified || user.phone?.verified)) {
       throw new BadRequestException(!user.phone?.number ? 'User has no phone number on record' : 'This phone is already verified');
     }
-    const adminId = String(req.user?.adminId || req.user?.sub || 'admin');
+    const adminId = String(req.user?.adminId || req.user?.userId || 'admin');
     const request: any = await this.verificationRequests.findOneAndUpdate(
       { userId: user._id, verificationType, status: 'PENDING' },
       { $set: { requestedBy: adminId, reason: String(body?.reason || '').trim() } },
