@@ -42,7 +42,7 @@ export class KYCProfile {
     @Prop({ type: Date })
     approvedAt?: Date;
 
-    @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User' })
+    @Prop({ type: String })
     reviewedBy?: string;
 
     @Prop({ type: String })
