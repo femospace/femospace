@@ -34,7 +34,7 @@ export class NotificationsController {
     @Post('read-all')
     @ApiOperation({ summary: 'Mark all as read' })
     async markReadAll(@Request() req: any) {
-        const userId = req.user.sub || req.user.id;
+        const userId = req.user.sub || req.user.id || req.user.userId;
         return this.notificationsService.markAllAsRead(userId);
     }
 
@@ -48,14 +48,14 @@ export class NotificationsController {
     @Get('settings')
     @ApiOperation({ summary: 'Get notification settings' })
     async getSettings(@Request() req: any) {
-        const userId = req.user.sub || req.user.id;
+        const userId = req.user.sub || req.user.id || req.user.userId;
         return this.notificationsService.getSettings(userId);
     }
 
     @Post('settings')
     @ApiOperation({ summary: 'Update notification settings' })
     async updateSettings(@Request() req: any, @Body() data: any) {
-        const userId = req.user.sub || req.user.id;
+        const userId = req.user.sub || req.user.id || req.user.userId;
         return this.notificationsService.updateSettings(userId, data);
     }
 }
