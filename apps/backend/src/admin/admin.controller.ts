@@ -98,8 +98,8 @@ export class AdminController {
     const search = q.trim();
     const filter: Record<string, any> = {};
     if (search) {
-      const normalized = search.replace(/^@/, '').replace(/\\s+/g, ' ').trim();
-      const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&');
+      const normalized = search.replace(/^@/, '').replace(/\s+/g, ' ').trim();
+      const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\\]\\]/g, '\\value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')');
       const regex = new RegExp(escapeRegex(normalized), 'i');
       const terms = normalized.split(' ').filter(Boolean);
 
@@ -128,8 +128,8 @@ export class AdminController {
         },
       ];
 
-      const digits = normalized.replace(/[\\s()+-]/g, '');
-      if (/^\\d+$/.test(digits)) {
+      const digits = normalized.replace(/[\s()+-]/g, '');
+      if (/^\d+$/.test(digits)) {
         alternatives.push({ femoId: Number(digits) });
         alternatives.push({
           $expr: {
