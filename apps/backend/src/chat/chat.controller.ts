@@ -47,10 +47,11 @@ export class ChatController {
                 return cb(null, `${randomBytes(16).toString('hex')}${extension}`);
             }
         }),
-        limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+        limits: { fileSize: 100 * 1024 * 1024, files: 1 },
         fileFilter: (_req, file, cb) => {
-            const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp4', 'application/pdf']);
-            if (!allowed.has(file.mimetype)) return cb(new Error('Unsupported chat attachment type'), false);
+            const allowedExtensions = new Set(['.jpg','.jpeg','.png','.webp','.gif','.bmp','.svg','.mp4','.webm','.mov','.m4v','.mp3','.m4a','.wav','.ogg','.opus','.aac','.pdf','.doc','.docx','.xls','.xlsx','.ppt','.pptx','.txt','.csv','.rtf','.md','.json','.xml','.zip','.rar','.7z','.apk']);
+            const extension = extname(file.originalname).toLowerCase();
+            if (!allowedExtensions.has(extension)) return cb(new Error('Unsupported chat attachment type'), false);
             cb(null, true);
         }
     }))
@@ -102,6 +103,12 @@ export class ChatController {
     @ApiOperation({ summary: 'Leave chat' })
     async leaveChat(@Request() req: any, @Param('id') id: string) {
         return this.chatService.leaveChat(id, req.user.userId || req.user.id || req.user.sub);
+    }
+
+    @Post('message/:id/reaction')
+    @ApiOperation({ summary: 'Add or toggle a message emoji reaction' })
+    async addReaction(@Request() req: any, @Param('id') id: string, @Body() body: { emoji: string }) {
+        return this.chatService.addReaction(req.user.userId || req.user.id || req.user.sub, id, body.emoji);
     }
 
     @Post('message/:id/star')
