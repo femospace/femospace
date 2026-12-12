@@ -66,7 +66,7 @@ export class KycService {
         return Buffer.concat([decipher.update(encrypted), decipher.final()]);
     }
 
-    async getProfile(userId: string): Promise<KYCProfileDocument> {
+    async getProfile(userId: string): Promise<any> {
         let profile = await this.profileModel.findOne({ userId });
         if (!profile) {
             profile = await this.profileModel.create({
@@ -76,7 +76,11 @@ export class KycService {
                 riskScore: 0,
             });
         }
-        return profile;
+        const [documents, request] = await Promise.all([
+            this.documentModel.find({ userId }).select('type status uploadedAt originalName mimeType').sort({ uploadedAt: 1 }).lean().exec(),
+            this.verificationRequests.findOne({ userId, verificationType: 'KYC', status: 'PENDING' }).select('requestedDocuments reason').lean().exec(),
+        ]);
+        return { ...profile.toObject(), documents, requestedDocuments: request?.requestedDocuments || [], requestReason: request?.reason || '' };
     }
 
     async submitLevel1(userId: string, dto: SubmitLevel1Dto) {
