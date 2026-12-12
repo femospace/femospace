@@ -6,6 +6,7 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'crypt
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { KYCProfile, KYCProfileDocument, KYCStatus, KYCLevel } from './schemas/kyc-profile.schema';
 import { KYCDocument, KYCDocumentDocument, KYCDocumentType, KYCDocumentStatus } from './schemas/kyc-document.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SubmitLevel1Dto } from './dto/kyc.dto';
 
 const PRIMARY_TYPES = [KYCDocumentType.DRIVING_LICENSE_FRONT, KYCDocumentType.PASSPORT, KYCDocumentType.NIC_FRONT];
@@ -21,6 +22,7 @@ export class KycService {
         @InjectModel('User') private userModel: Model<any>,
         private readonly config: ConfigService,
         @InjectModel('VerificationRequest') private verificationRequests: Model<any>,
+        private readonly notifications: NotificationsService,
     ) { }
 
     private getEncryptionKey(): Buffer {
@@ -179,6 +181,12 @@ export class KycService {
             { userId, verificationType: 'KYC', status: 'PENDING' },
             { $set: { status: requestStatus, reviewedBy: adminId, reviewedAt: now, reason: reason || '' } },
         ).exec();
+        const notice = status === KYCStatus.APPROVED
+            ? { type: 'kyc_approved', title: 'KYC Verification Approved', message: 'Your KYC documents have been reviewed and approved.' }
+            : status === KYCStatus.REJECTED
+                ? { type: 'kyc_rejected', title: 'KYC Verification Rejected', message: 'Your KYC verification was rejected. Reason: ' + (reason || 'Please contact support.') }
+                : { type: 'document_resubmission_required', title: 'KYC Documents Need Resubmission', message: 'Please review and resubmit your KYC documents. Reason: ' + (reason || 'Please check the requested documents.') };
+        await this.notifications.createNotification({ userId, type: notice.type, category: 'system', title: notice.title, message: notice.message, entityType: 'verification', entityId: String(profile._id), priority: 'high' });
         return profile;
     }
 
