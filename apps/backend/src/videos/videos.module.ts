@@ -8,6 +8,7 @@ import { StudioScene, StudioSceneSchema, StudioSession, StudioSessionSchema } fr
 import { Post, PostSchema } from '../posts/schemas/post.schema';
 import { UsersModule } from '../users/users.module';
 import { PostsModule } from '../posts/posts.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
     imports: [
@@ -20,6 +21,7 @@ import { PostsModule } from '../posts/posts.module';
         ]),
         UsersModule,
         PostsModule,
+        NotificationsModule,
     ],
     controllers: [VideosController],
     providers: [VideosService],
