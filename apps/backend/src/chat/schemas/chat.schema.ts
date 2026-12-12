@@ -101,6 +101,9 @@ export class Message {
     deletedAt?: Date;
 
     @Prop({ type: [String], default: [] })
+    hiddenFor: string[];
+
+    @Prop({ type: [String], default: [] })
     seenBy: string[];
 
     @Prop({ type: String })
