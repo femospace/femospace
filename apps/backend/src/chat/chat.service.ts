@@ -233,6 +233,24 @@ export class ChatService implements OnModuleInit {
         return message;
     }
 
+    async addReaction(userId: string, messageId: string, emoji: string) {
+        if (!emoji || emoji.length > 16) throw new BadRequestException('Invalid reaction');
+        const message = await this.messageModel.findById(messageId);
+        if (!message) throw new NotFoundException('Message not found');
+        const membership = await this.chatModel.findOne({ _id: message.chatId, participants: new Types.ObjectId(userId) }).select('_id').exec();
+        if (!membership) throw new NotFoundException('Chat not found or access denied');
+        const reactions = (message as any).reactions || [];
+        const existing = reactions.find((item: any) => String(item.userId) === userId);
+        if (existing?.emoji === emoji) {
+            await this.messageModel.updateOne({ _id: messageId }, { $pull: { reactions: { userId } } });
+        } else if (existing) {
+            await this.messageModel.updateOne({ _id: messageId, 'reactions.userId': userId }, { $set: { 'reactions.$.emoji': emoji } });
+        } else {
+            await this.messageModel.updateOne({ _id: messageId }, { $push: { reactions: { userId, emoji } } });
+        }
+        return this.messageModel.findById(messageId).exec();
+    }
+
     async deleteMessage(userId: string, messageId: string) {
         const message = await this.messageModel.findById(messageId);
         if (!message) throw new Error('Message not found');
