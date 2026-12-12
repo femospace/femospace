@@ -9,7 +9,9 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
-import { Types } from 'mongoose';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { User, UserDocument } from '../users/schemas/user.schema';
 import { ChatService } from './chat.service';
 
 @WebSocketGateway({
@@ -22,11 +24,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @WebSocketServer()
     server: Server;
 
-    private userSocketMap = new Map<string, string>();
+    private userSocketMap = new Map<string, Set<string>>();
 
     constructor(
         private readonly chatService: ChatService,
         private readonly jwtService: JwtService,
+        @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     ) { }
 
     async handleConnection(client: Socket) {
@@ -47,7 +50,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 return;
             }
             client.data.userId = userId;
-            this.userSocketMap.set(userId, client.id);
+            const sockets = this.userSocketMap.get(userId) || new Set<string>();
+            sockets.add(client.id);
+            this.userSocketMap.set(userId, sockets);
+            client.emit('presence_snapshot', { onlineUserIds: Array.from(this.userSocketMap.keys()) });
             this.server.emit('presence_update', { userId, status: 'online' });
         } catch {
             client.disconnect(true);
@@ -56,9 +62,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     handleDisconnect(client: Socket) {
         const userId = client.data?.userId;
-        if (userId && this.userSocketMap.get(userId) === client.id) {
+        if (userId) {
+            const sockets = this.userSocketMap.get(userId);
+            sockets?.delete(client.id);
+            if (sockets && sockets.size > 0) return;
             this.userSocketMap.delete(userId);
-            this.server.emit('presence_update', { userId, status: 'offline' });
+            const lastSeenAt = new Date();
+            void this.userModel.updateOne({ _id: userId }, { $set: { lastSeenAt } }).exec().then(() => {
+                this.server.emit('presence_update', { userId, status: 'offline', lastSeenAt: lastSeenAt.toISOString() });
+            }).catch(error => console.error('Failed to persist user lastSeenAt:', error));
         }
     }
 
@@ -127,9 +139,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     ) {
         const fromUserId = client.data.userId;
         await this.chatService.assertCallParticipants(data.chatId, fromUserId, data.toUserId);
-        const targetSocketId = this.userSocketMap.get(data.toUserId);
-        if (targetSocketId) {
-            this.server.to(targetSocketId).emit('incoming_call', {
+        const targetSocketIds = this.userSocketMap.get(data.toUserId);
+        if (targetSocketIds?.size) {
+            this.server.to(Array.from(targetSocketIds)).emit('incoming_call', {
                 fromUserId,
                 chatId: data.chatId,
                 type: data.type,
