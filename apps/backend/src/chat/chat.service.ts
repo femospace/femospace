@@ -4,6 +4,7 @@ import { Model, Types } from 'mongoose';
 import { Chat, ChatDocument, Message } from './schemas/chat.schema';
 import { AISession, AISessionDocument } from './schemas/ai-session.schema';
 import { NotificationsService } from '../notifications/notifications.service';
+import { User, UserDocument } from '../users/schemas/user.schema';
 
 @Injectable()
 export class ChatService implements OnModuleInit {
