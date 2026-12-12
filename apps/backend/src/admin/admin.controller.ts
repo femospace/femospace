@@ -9,6 +9,7 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { randomBytes } from 'crypto';
 import { AdminStaff, AdminStaffDocument } from './schemas/admin-staff.schema';
 import { AdminMessage, AdminMessageDocument } from './schemas/admin-message.schema';
+import { AdminTask, AdminTaskDocument } from './schemas/admin-task.schema';
 import { SuperAdminGuard } from './super-admin.guard';
 import * as argon2 from 'argon2';
 import { User, UserDocument } from '../users/schemas/user.schema';
@@ -26,6 +27,7 @@ export class AdminController {
     @InjectModel(KYCDocument.name) private readonly kycDocuments: Model<KYCDocumentDocument>,
     @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaffDocument>,
     @InjectModel(AdminMessage.name) private readonly messages: Model<AdminMessageDocument>,
+    @InjectModel(AdminTask.name) private readonly tasks: Model<AdminTaskDocument>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     @InjectConnection() private readonly connection: Connection,
@@ -169,7 +171,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async createPersonnel(@Body() body:any){
     for(const key of ['firstName','lastName','email','role'])if(typeof body[key]!=='string'||!body[key].trim())throw new BadRequestException(key+' is required');
-    if(!['MANAGER_1','MANAGER_2','CEO','ADMIN','MANAGER','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'].includes(body.role))throw new BadRequestException('Invalid role');
+    if(!['MANAGER_1','MANAGER_2','CEO','ADMIN','MANAGER','A_PLUS_ACCOUNTANT','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'].includes(body.role))throw new BadRequestException('Invalid role');
     const secretKey = randomBytes(32).toString('base64url');
     const serviceNumber = await this.nextServiceNumber();
     const details = { ...body, serviceNumber };
