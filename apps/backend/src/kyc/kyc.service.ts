@@ -119,7 +119,7 @@ export class KycService {
 
     async getAdminDocument(documentId: string) {
         if (!Types.ObjectId.isValid(documentId)) throw new BadRequestException('Invalid document id');
-        const document: any = await this.documentModel.findById(documentId).lean().exec();
+        const document: any = await this.documentModel.findById(documentId).select('+fileDataEncrypted').lean().exec();
         if (!document) throw new NotFoundException('KYC document not found');
         if (!document.fileDataEncrypted) {
             throw new NotFoundException('This legacy KYC file is not stored in MongoDB. Please ask the user to upload it again.');
