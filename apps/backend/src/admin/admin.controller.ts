@@ -360,9 +360,8 @@ export class AdminController {
     }
     const user = await this.users.findById(id).select('username email femoMail femoId phone isEmailVerified isPhoneVerified profile.firstName profile.lastName').exec();
     if (!user) throw new NotFoundException('User not found');
-    if (verificationType === 'EMAIL' && user.isEmailVerified) throw new BadRequestException('This email is already verified');
-    if (verificationType === 'PHONE' && (!user.phone?.number || user.isPhoneVerified || user.phone?.verified)) {
-      throw new BadRequestException(!user.phone?.number ? 'User has no phone number on record' : 'This phone is already verified');
+    if (verificationType === 'PHONE' && !user.phone?.number) {
+      throw new BadRequestException('User has no phone number on record');
     }
     const adminId = String(req.user?.adminId || req.user?.userId || 'admin');
     const request: any = await this.verificationRequests.findOneAndUpdate(
@@ -421,8 +420,8 @@ export class AdminController {
     if (!user) throw new NotFoundException('User not found');
     const adminId = String(req.user?.adminId || req.user?.sub || 'admin');
     const request: any = await this.verificationRequests.findOneAndUpdate(
-      { userId: user._id, verificationType: 'KYC' },
-      { $set: { status: 'PENDING', requestedBy: adminId, reason, requestedDocuments: requested } },
+      { userId: user._id, verificationType: 'KYC', status: 'PENDING' },
+      { $set: { requestedBy: adminId, reason, requestedDocuments: requested } },
       { new: true, upsert: true, setDefaultsOnInsert: true } as any,
     ).exec();
     await this.kycProfiles.findOneAndUpdate(
