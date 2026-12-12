@@ -4,7 +4,9 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Model } from 'mongoose';
+import { Model, Connection } from 'mongoose';
+import { InjectConnection } from '@nestjs/mongoose';
+import { randomBytes } from 'crypto';
 import { AdminStaff, AdminStaffDocument } from './schemas/admin-staff.schema';
 import { AdminMessage, AdminMessageDocument } from './schemas/admin-message.schema';
 import { SuperAdminGuard } from './super-admin.guard';
@@ -26,7 +28,16 @@ export class AdminController {
     @InjectModel(AdminMessage.name) private readonly messages: Model<AdminMessageDocument>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
+
+  private async nextServiceNumber(): Promise<string> {
+    const counters = this.connection.collection('system_counters');
+    const key = 'admin_service_number';
+    await counters.updateOne({ _id: key } as any, { $setOnInsert: { value: 2468001760 } }, { upsert: true });
+    const counter = await counters.findOneAndUpdate({ _id: key } as any, { $inc: { value: 240 } }, { returnDocument: 'after' });
+    return String(counter?.value ?? 2468002000).padStart(12, '0');
+  }
 
   @Post('auth/login')
   async login(@Body() body: { firstName?: string; lastName?: string; serviceNumber?: string; secretKey?: string }) {
@@ -141,6 +152,15 @@ export class AdminController {
 
     return { source: 'mongodb', items: enrichedItems, total, page, limit, pages: Math.ceil(total / limit) };
   }
+  @Get('personnel/next-credentials')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async nextPersonnelCredentials() {
+    const counters = this.connection.collection('system_counters');
+    const current: any = await counters.findOne({ _id: 'admin_service_number' });
+    const next = current?.value ? current.value + 240 : 2468002000;
+    return { serviceNumber: String(next).padStart(12, '0') };
+  }
+
   @Get('personnel')
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async listPersonnel(){const items=await this.staff.find().select('-passwordHash').sort({createdAt:-1}).lean().exec();return {source:'mongodb',items,total:items.length};}
@@ -148,11 +168,15 @@ export class AdminController {
   @Post('personnel')
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async createPersonnel(@Body() body:any){
-    for(const key of ['firstName','lastName','serviceNumber','email','secretKey','role'])if(typeof body[key]!=='string'||!body[key].trim())throw new BadRequestException(key+' is required');
+    for(const key of ['firstName','lastName','email','role'])if(typeof body[key]!=='string'||!body[key].trim())throw new BadRequestException(key+' is required');
     if(!['MANAGER','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'].includes(body.role))throw new BadRequestException('Invalid role');
-    if(body.secretKey.length<12)throw new BadRequestException('Password must contain at least 12 characters');
-    const {secretKey,...details}=body;const created=await this.staff.create({...details,passwordHash:await argon2.hash(secretKey),status:'ACTIVE',hiredAt:body.hiredAt?new Date(body.hiredAt):new Date()});
-    const out=created.toObject();delete (out as any).passwordHash;return out;
+    const secretKey = randomBytes(32).toString('base64url');
+    const serviceNumber = await this.nextServiceNumber();
+    const details = { ...body, serviceNumber };
+    delete details.secretKey;
+    const created=await this.staff.create({...details,passwordHash:await argon2.hash(secretKey),status:'ACTIVE',hiredAt:body.hiredAt?new Date(body.hiredAt):new Date()});
+    const out=created.toObject();delete (out as any).passwordHash;
+    return { ...out, generatedCredentials: { serviceNumber, secretKey } };
   }
 
   @Patch('personnel/:id')
