@@ -38,6 +38,26 @@ export class ChatController {
         return this.chatService.getMessages(req.user.userId || req.user.id || req.user.sub, id, limit);
     }
 
+    @Put(':id/settings')
+    async updateChatSetting(@Request() req: any, @Param('id') id: string, @Body() body: { key: string; value: boolean }) {
+        return this.chatService.updateChatSetting(req.user.userId || req.user.id || req.user.sub, id, body.key, body.value);
+    }
+
+    @Delete(':id/me')
+    async deleteChatForMe(@Request() req: any, @Param('id') id: string) {
+        return this.chatService.deleteChatForMe(req.user.userId || req.user.id || req.user.sub, id);
+    }
+
+    @Delete(':id/clear')
+    async clearChatForMe(@Request() req: any, @Param('id') id: string) {
+        return this.chatService.clearChatForMe(req.user.userId || req.user.id || req.user.sub, id);
+    }
+
+    @Put(':id/block')
+    async setChatBlock(@Request() req: any, @Param('id') id: string, @Body() body: { blocked: boolean }) {
+        return this.chatService.setChatBlock(req.user.userId || req.user.id || req.user.sub, id, body.blocked);
+    }
+
     @Post(':id/seen')
     @ApiOperation({ summary: 'Mark chat as seen' })
     async markAsSeen(@Request() req: any, @Param('id') id: string) {
