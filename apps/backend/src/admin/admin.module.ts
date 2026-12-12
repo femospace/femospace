@@ -9,6 +9,8 @@ import { AdminController } from './admin.controller';
 import { AdminStaff, AdminStaffSchema } from './schemas/admin-staff.schema';
 import { AdminMessage, AdminMessageSchema } from './schemas/admin-message.schema';
 import { AdminTask, AdminTaskSchema } from './schemas/admin-task.schema';
+import { VerificationRequest, VerificationRequestSchema } from './schemas/verification-request.schema';
+import { Notification, NotificationSchema } from '../notifications/schemas/notification.schema';
 
 @Module({
   imports: [
@@ -20,6 +22,8 @@ import { AdminTask, AdminTaskSchema } from './schemas/admin-task.schema';
       { name: AdminStaff.name, schema: AdminStaffSchema },
       { name: AdminMessage.name, schema: AdminMessageSchema },
       { name: AdminTask.name, schema: AdminTaskSchema },
+      { name: VerificationRequest.name, schema: VerificationRequestSchema },
+      { name: Notification.name, schema: NotificationSchema },
     ]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
