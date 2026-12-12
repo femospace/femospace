@@ -20,7 +20,7 @@ export class NotificationsController {
     @Get('unread-count')
     @ApiOperation({ summary: 'Get unread count' })
     async getUnreadCount(@Request() req: any) {
-        const userId = req.user.sub || req.user.id;
+        const userId = req.user.sub || req.user.id || req.user.userId;
         return { count: await this.notificationsService.getUnreadCount(userId) };
     }
 
