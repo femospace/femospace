@@ -6,7 +6,7 @@ import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'crypt
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { KYCProfile, KYCProfileDocument, KYCStatus, KYCLevel } from './schemas/kyc-profile.schema';
 import { KYCDocument, KYCDocumentDocument, KYCDocumentType, KYCDocumentStatus } from './schemas/kyc-document.schema';
-import { NotificationsService } from '../notifications/notifications.service';
+import { Notification } from '../notifications/schemas/notification.schema';
 import { AuditService } from '../audit/audit.service';
 import { SubmitLevel1Dto } from './dto/kyc.dto';
 
@@ -23,7 +23,7 @@ export class KycService {
         @InjectModel('User') private userModel: Model<any>,
         private readonly config: ConfigService,
         @InjectModel('VerificationRequest') private verificationRequests: Model<any>,
-        private readonly notifications: NotificationsService,
+        @InjectModel(Notification.name) private readonly notificationModel: Model<any>,
         private readonly audit: AuditService,
     ) { }
 
@@ -189,7 +189,7 @@ export class KycService {
             : status === KYCStatus.REJECTED
                 ? { type: 'kyc_rejected', title: 'KYC Verification Rejected', message: 'Your KYC verification was rejected. Reason: ' + (reason || 'Please contact support.') }
                 : { type: 'document_resubmission_required', title: 'KYC Documents Need Resubmission', message: 'Please review and resubmit your KYC documents. Reason: ' + (reason || 'Please check the requested documents.') };
-        await this.notifications.createNotification({ userId, type: notice.type, category: 'system', title: notice.title, message: notice.message, entityType: 'verification', entityId: String(profile._id), priority: 'high' });
+        await this.notificationModel.create({ userId, type: notice.type, category: 'system', title: notice.title, message: notice.message, entityType: 'verification', entityId: String(profile._id), priority: 'high', deliveryChannels: ['in-app'], isRead: false });
         await this.audit.log({ userId, action: 'KYC_REVIEW_' + status, category: 'VERIFICATION', metadata: { reviewerId: adminId, reason: reason || '' }, status: status === KYCStatus.APPROVED ? 'SUCCESS' : 'WARNING' });
         return profile;
     }
