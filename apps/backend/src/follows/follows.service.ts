@@ -3,12 +3,14 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Follows, FollowsDocument } from './schemas/follows.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class FollowsService {
   constructor(
     @InjectModel(Follows.name) private followsModel: Model<FollowsDocument>,
     @InjectModel(User.name) private userModel: Model<UserDocument>,
+    private notificationsService: NotificationsService,
   ) {}
 
   async follow(followerId: string, followingId: string): Promise<Follows> {
@@ -17,12 +19,27 @@ export class FollowsService {
       throw new BadRequestException('Cannot follow yourself');
     }
 
+    const existing = await this.followsModel.findOne({ followerId: new Types.ObjectId(followerId), followingId: new Types.ObjectId(followingId) }).exec();
     const follow = await this.followsModel.findOneAndUpdate(
       { followerId: new Types.ObjectId(followerId), followingId: new Types.ObjectId(followingId) },
       { followerId: new Types.ObjectId(followerId), followingId: new Types.ObjectId(followingId) },
       { upsert: true, new: true },
     );
 
+    if (!existing) {
+      const [follower, target] = await Promise.all([
+        this.userModel.findById(followerId).select('username profile').lean().exec(),
+        this.userModel.findById(followingId).select('_id').lean().exec(),
+      ]);
+      if (target) {
+        const senderName = [follower?.profile?.firstName, follower?.profile?.lastName].filter(Boolean).join(' ') || follower?.username || 'Someone';
+        await this.notificationsService.createNotification({
+          userId: followingId, type: 'follow', category: 'social', title: 'New follower',
+          message: `${senderName} started following you.`, senderId: followerId, senderName,
+          senderUsername: follower?.username, senderAvatarUrl: follower?.profile?.avatarUrl, priority: 'medium',
+        });
+      }
+    }
     return follow;
   }
 
