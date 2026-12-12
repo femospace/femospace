@@ -78,9 +78,9 @@ export class KycService {
         }
         const [documents, request] = await Promise.all([
             this.documentModel.find({ userId }).select('type status uploadedAt originalName mimeType').sort({ uploadedAt: 1 }).lean().exec(),
-            this.verificationRequests.findOne({ userId, verificationType: 'KYC', status: 'PENDING' }).select('requestedDocuments reason').lean().exec(),
+            this.verificationRequests.findOne({ userId, verificationType: 'KYC' }).sort({ createdAt: -1 }).select('status requestedDocuments reason').lean().exec(),
         ]);
-        return { ...profile.toObject(), documents, requestedDocuments: request?.requestedDocuments || [], requestReason: request?.reason || '' };
+        return { ...profile.toObject(), documents, requestedDocuments: request?.status === 'PENDING' ? (request?.requestedDocuments || []) : [], requestReason: request?.reason || '', requestStatus: request?.status || 'NOT_REQUESTED' };
     }
 
     async submitLevel1(userId: string, dto: SubmitLevel1Dto) {
