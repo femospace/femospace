@@ -98,20 +98,9 @@ export class AdminController {
     const search = q.trim();
     const filter: Record<string, any> = {};
     if (search) {
-      // Match every search term against account identifiers and profile fields.
-      // Splitting the query allows a full profile name (for example, "Jane Doe")
-      // to match firstName + lastName without requiring a denormalized name field.
-      const terms = search.replace(/^@/, '').split(/\\s+/).filter(Boolean);
-      const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\    const search = q.trim();
-    const filter: Record<string, any> = {};
-    if (search) {
-      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(escaped, 'i');
-      filter.$or = [
-        { username: regex }, { email: regex }, { femoMail: regex },
-        { 'phone.number': regex }, { femoId: Number.isNaN(Number(search)) ? -1 : Number(search) },
-      ];
-    }');
+      // Match identifiers and profile fields; token matching supports full names.
+      const terms = search.replace(/^@/, '').split(/\s+/).filter(Boolean);
+      const escapeRegex = (value: string) => value.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
       const searchableFields = [
         'username', 'email', 'femoMail',
         'profile.firstName', 'profile.lastName',
@@ -120,13 +109,10 @@ export class AdminController {
       filter.$and = terms.map((term) => {
         const regex = new RegExp(escapeRegex(term), 'i');
         const alternatives: Record<string, any>[] = searchableFields.map((field) => ({ [field]: regex }));
-        if (/^\\d+$/.test(term)) {
-          alternatives.push({ femoId: Number(term) });
-        }
+        if (/^\d+$/.test(term)) alternatives.push({ femoId: Number(term) });
         return { $or: alternatives };
       });
     }
-
     const [items, total] = await Promise.all([
       this.users.find(filter)
         .select([
