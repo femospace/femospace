@@ -33,6 +33,10 @@ export class KYCProfile {
     @Prop({ type: Number, default: 0 })
     riskScore: number;
 
+    // Counts Level 1 KYC submissions recorded after this field was introduced.
+    @Prop({ type: Number, default: 0 })
+    submissionCount: number;
+
     @Prop({ type: Date })
     approvedAt?: Date;
 
