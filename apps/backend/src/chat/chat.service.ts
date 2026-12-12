@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Chat, ChatDocument, Message } from './schemas/chat.schema';
 import { AISession, AISessionDocument } from './schemas/ai-session.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class ChatService implements OnModuleInit {
@@ -10,6 +11,8 @@ export class ChatService implements OnModuleInit {
         @InjectModel(Chat.name) private chatModel: Model<ChatDocument>,
         @InjectModel(Message.name) private messageModel: Model<Message>,
         @InjectModel(AISession.name) private aiSessionModel: Model<AISessionDocument>,
+        @InjectModel(User.name) private userModel: Model<UserDocument>,
+        private notificationsService: NotificationsService,
     ) { }
 
     async onModuleInit() {
@@ -194,6 +197,22 @@ export class ChatService implements OnModuleInit {
             },
             ...(Object.keys(unreadIncrement).length ? { $inc: unreadIncrement } : {}),
         });
+
+        if (senderId !== 'system_support_bot' && Object.keys(unreadIncrement).length) {
+            const sender = Types.ObjectId.isValid(senderId)
+                ? await this.userModel.findById(senderId).select('username profile').lean().exec()
+                : null;
+            const senderName = [sender?.profile?.firstName, sender?.profile?.lastName].filter(Boolean).join(' ') || sender?.username || 'Femo Space member';
+            const preview = type === 'text' ? String(content || '').slice(0, 100) : `Sent a ${type}`;
+            await this.notificationsService.createMany(Object.keys(unreadIncrement).map(path => {
+                const recipientId = path.replace('unreadCounts.', '');
+                return {
+                    userId: recipientId, type: 'message', category: 'social', title: 'New message',
+                    message: `${senderName}: ${preview}`, senderId, senderName, senderUsername: sender?.username,
+                    senderAvatarUrl: sender?.profile?.avatarUrl, entityType: 'chat', entityId: chatId, priority: 'medium' as const,
+                };
+            }));
+        }
 
         return message;
     }
