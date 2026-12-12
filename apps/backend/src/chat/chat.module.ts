@@ -9,6 +9,7 @@ import { Chat, ChatSchema, Message, MessageSchema } from './schemas/chat.schema'
 import { AISession, AISessionSchema } from './schemas/ai-session.schema';
 import { ChatGateway } from './chat.gateway';
 import { Call, CallSchema } from './schemas/call.schema';
+import { User, UserSchema } from '../users/schemas/user.schema';
 
 @Module({
     imports: [
@@ -23,6 +24,7 @@ import { Call, CallSchema } from './schemas/call.schema';
             { name: Message.name, schema: MessageSchema },
             { name: AISession.name, schema: AISessionSchema },
             { name: Call.name, schema: CallSchema },
+            { name: User.name, schema: UserSchema },
         ]),
     ],
     controllers: [ChatController, ChatFilesController],
