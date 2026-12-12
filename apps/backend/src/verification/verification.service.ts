@@ -88,7 +88,7 @@ export class VerificationService {
     const to = '+' + digits;
     const existing = await this.otps.findOne({ userId, verificationType: 'PHONE' }).lean().exec();
     if (existing?.lastSentAt && Date.now() - new Date(existing.lastSentAt).getTime() < 60_000) {
-      throw new TooManyRequestsException('Please wait 60 seconds before requesting another code');
+      throw new HttpException('Please wait 60 seconds before requesting another code', HttpStatus.TOO_MANY_REQUESTS);
     }
     const code = randomInt(100000, 1000000).toString();
     const form = new URLSearchParams({ To: to, From: from, Body: 'Your FemoSpace phone verification code is ' + code + '. It expires in 10 minutes. Do not share it.' });
