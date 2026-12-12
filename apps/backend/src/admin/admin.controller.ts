@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, Post, Patch, Param, Query, UnauthorizedException, UseGuards, ForbiddenException, NotFoundException, BadRequestException,
+  Body, Controller, Get, Post, Patch, Param, Query, Req, UnauthorizedException, UseGuards, ForbiddenException, NotFoundException, BadRequestException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
@@ -180,6 +180,26 @@ export class AdminController {
     let recipientName='All active admins',recipientId=null;
     if(body.recipientId){const recipient=await this.staff.findById(body.recipientId).exec();if(!recipient)throw new NotFoundException('Admin recipient not found');recipientName=recipient.firstName+' '+recipient.lastName;recipientId=recipient._id;}
     return this.messages.create({recipientId,recipientName,subject:body.subject.trim(),body:body.body.trim(),senderName:'Super Admin',senderId:'femospace-super-admin'});
+  }
+
+  @Get('my-messages')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async myAdminMessages(@Req() req:any){
+    if(req.user?.adminRole==='SUPER_ADMIN')return {source:'mongodb',items:await this.messages.find().sort({createdAt:-1}).limit(100).lean().exec()};
+    const id=req.user?.adminId;
+    if(!id)throw new ForbiddenException('Admin account required');
+    return {source:'mongodb',items:await this.messages.find({$or:[{recipientId:id},{recipientId:null}]}).sort({createdAt:-1}).limit(100).lean().exec()};
+  }
+
+  @Patch('messages/:id/read')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async markAdminMessageRead(@Param('id') id:string,@Req() req:any){
+    const filter:any={_id:id};
+    if(req.user?.adminRole!=='SUPER_ADMIN')filter.$or=[{recipientId:req.user?.adminId},{recipientId:null}];
+    const item=await this.messages.findOneAndUpdate(filter,{$set:{status:'READ'}},{new:true}).lean().exec();
+    if(!item)throw new NotFoundException('Message not found');return item;
   }
 
 }
