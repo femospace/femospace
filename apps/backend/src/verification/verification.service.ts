@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, InternalServerErrorException, ServiceUnavailableException, TooManyRequestsException } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, ServiceUnavailableException, HttpException, HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -51,7 +51,7 @@ export class VerificationService {
     if (!apiKey || !from) throw new ServiceUnavailableException('Email provider is not configured');
     const existing = await this.otps.findOne({ userId, verificationType: 'EMAIL' }).lean().exec();
     if (existing?.lastSentAt && Date.now() - new Date(existing.lastSentAt).getTime() < 60_000) {
-      throw new TooManyRequestsException('Please wait 60 seconds before requesting another code');
+      throw new HttpException('Please wait 60 seconds before requesting another code', HttpStatus.TOO_MANY_REQUESTS);
     }
     const code = randomInt(100000, 1000000).toString();
     const response = await fetch('https://api.resend.com/emails', {
@@ -114,7 +114,7 @@ export class VerificationService {
     const otp: any = await this.otps.findOne({ userId, verificationType: type }).exec();
     if (!otp || otp.verifiedAt) throw new BadRequestException('No active verification code. Request a new code.');
     if (otp.expiresAt.getTime() <= Date.now()) throw new BadRequestException('Verification code expired. Request a new code.');
-    if (otp.attempts >= 5) throw new TooManyRequestsException('Too many incorrect attempts. Request a new code later.');
+    if (otp.attempts >= 5) throw new HttpException('Too many incorrect attempts. Request a new code later.', HttpStatus.TOO_MANY_REQUESTS);
     const supplied = Buffer.from(this.hash(String(code)), 'hex');
     const expected = Buffer.from(otp.codeHash, 'hex');
     const matches = supplied.length === expected.length && timingSafeEqual(supplied, expected);
