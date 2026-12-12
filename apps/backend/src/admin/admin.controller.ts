@@ -279,7 +279,7 @@ export class AdminController {
   @Roles('admin')
   async listVerifications() {
     const requests = await this.verificationRequests.find()
-      .populate('userId', 'username email femoMail femoId phone profile.firstName profile.lastName')
+      .populate('userId', 'username email femoMail femoId phone isEmailVerified isPhoneVerified profile.firstName profile.lastName')
       .sort({ createdAt: -1 }).limit(500).lean().exec();
     const [kycProfiles, kycDocuments] = await Promise.all([
       this.kycProfiles.find().populate('userId', 'username email femoMail femoId phone profile.firstName profile.lastName').sort({ updatedAt: -1 }).limit(500).lean().exec(),
