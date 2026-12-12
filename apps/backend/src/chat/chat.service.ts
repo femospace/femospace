@@ -23,7 +23,7 @@ export class ChatService implements OnModuleInit {
     async getChats(userId: string) {
         return this.chatModel.find({ participants: new Types.ObjectId(userId) })
             .sort({ updatedAt: -1 })
-            .populate('participants', 'username firstName lastName avatarUrl femoId')
+            .populate('participants', 'username femoId profile.firstName profile.lastName profile.avatarUrl')
             .exec();
     }
 
@@ -103,8 +103,8 @@ export class ChatService implements OnModuleInit {
             $set: { [`unreadCounts.${userId}`]: 0 }
         });
         await this.messageModel.updateMany(
-            { chatId, seenBy: { $ne: userId } },
-            { $push: { seenBy: userId }, status: 'seen' }
+            { chatId, senderId: { $ne: userId }, seenBy: { $ne: userId } },
+            { $addToSet: { seenBy: userId }, $set: { status: 'seen' } }
         );
     }
 
@@ -132,14 +132,23 @@ export class ChatService implements OnModuleInit {
             status: 'sent'
         });
 
+        const chat = await this.chatModel.findById(chatId).select('participants').exec();
+        const unreadIncrement: Record<string, number> = {};
+        for (const participantId of (chat?.participants || [])) {
+            const recipientId = String(participantId);
+            if (recipientId !== senderId) unreadIncrement[`unreadCounts.${recipientId}`] = 1;
+        }
         await this.chatModel.findByIdAndUpdate(chatId, {
-            lastMessage: {
-                text: type === 'text' ? content : `Sent a ${type}`,
-                senderId,
-                type,
-                createdAt: new Date(),
+            $set: {
+                lastMessage: {
+                    text: type === 'text' ? content : `Sent a ${type}`,
+                    senderId,
+                    type,
+                    createdAt: new Date(),
+                },
+                updatedAt: new Date(),
             },
-            updatedAt: new Date(),
+            ...(Object.keys(unreadIncrement).length ? { $inc: unreadIncrement } : {}),
         });
 
         return message;
