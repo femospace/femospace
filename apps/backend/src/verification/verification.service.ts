@@ -6,6 +6,7 @@ import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { VerificationOtp } from './schemas/verification-otp.schema';
 import { VerificationRequest } from '../admin/schemas/verification-request.schema';
+import { AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class VerificationService {
@@ -14,6 +15,7 @@ export class VerificationService {
     @InjectModel(VerificationOtp.name) private readonly otps: Model<any>,
     @InjectModel(VerificationRequest.name) private readonly requests: Model<any>,
     private readonly config: ConfigService,
+    private readonly audit: AuditService,
   ) {}
 
   private hash(code: string) {
@@ -71,6 +73,7 @@ export class VerificationService {
       { $set: { codeHash: this.hash(code), expiresAt: new Date(Date.now() + 10 * 60_000), attempts: 0, lastSentAt: new Date(), verifiedAt: null } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     ).exec();
+    await this.audit.log({ userId, action: 'EMAIL_OTP_SENT', category: 'VERIFICATION', metadata: { channel: 'email' }, status: 'SUCCESS' });
     return { success: true, message: 'Verification code sent to the registered email address' };
   }
 
@@ -106,6 +109,7 @@ export class VerificationService {
       { $set: { codeHash: this.hash(code), expiresAt: new Date(Date.now() + 10 * 60_000), attempts: 0, lastSentAt: new Date(), verifiedAt: null } },
       { upsert: true, new: true, setDefaultsOnInsert: true },
     ).exec();
+    await this.audit.log({ userId, action: 'PHONE_OTP_SENT', category: 'VERIFICATION', metadata: { channel: 'sms' }, status: 'SUCCESS' });
     return { success: true, message: 'Verification code sent by SMS' };
   }
 
@@ -121,6 +125,7 @@ export class VerificationService {
     if (!matches) {
       otp.attempts += 1;
       await otp.save();
+      await this.audit.log({ userId, action: type + '_OTP_FAILED', category: 'VERIFICATION', metadata: { attempts: otp.attempts }, status: 'FAILURE' });
       throw new BadRequestException('Incorrect verification code');
     }
     const now = new Date();
@@ -134,6 +139,7 @@ export class VerificationService {
       { userId, verificationType: type, status: 'PENDING' },
       { $set: { status: 'VERIFIED', reviewedBy: 'USER_SELF_VERIFICATION', reviewedAt: now } },
     ).exec();
+    await this.audit.log({ userId, action: type + '_VERIFIED', category: 'VERIFICATION', metadata: { method: 'OTP' }, status: 'SUCCESS' });
     return { success: true, status: 'VERIFIED', message: type === 'EMAIL' ? 'Email verified successfully' : 'Phone verified successfully' };
   }
 }
