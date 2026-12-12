@@ -30,7 +30,7 @@ export class AdminController {
     @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaffDocument>,
     @InjectModel(AdminMessage.name) private readonly messages: Model<AdminMessageDocument>,
     @InjectModel(AdminTask.name) private readonly tasks: Model<AdminTaskDocument>,
-    @InjectModel(VerificationRequest.name) private readonly verificationRequests: Model<VerificationRequestDocument>,
+    @InjectModel(VerificationRequest.name) private readonly verificationRequests: Model<any>,
     @InjectModel(Notification.name) private readonly notifications: Model<NotificationDocument>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
@@ -311,7 +311,7 @@ export class AdminController {
       throw new BadRequestException(!user.phone?.number ? 'User has no phone number on record' : 'This phone is already verified');
     }
     const adminId = String(req.user?.adminId || req.user?.sub || 'admin');
-    const request = await this.verificationRequests.findOneAndUpdate(
+    const request: any = await this.verificationRequests.findOneAndUpdate(
       { userId: user._id, verificationType, status: 'PENDING' },
       { $set: { requestedBy: adminId, reason: String(body?.reason || '').trim() } },
       { new: true, upsert: true, setDefaultsOnInsert: true },
