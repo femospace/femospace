@@ -50,6 +50,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 return;
             }
             client.data.userId = userId;
+            // Refresh persisted activity as soon as an authenticated socket connects.
+            await this.userModel.updateOne({ _id: userId }, { $set: { lastSeenAt: new Date() } }).exec();
             const sockets = this.userSocketMap.get(userId) || new Set<string>();
             sockets.add(client.id);
             this.userSocketMap.set(userId, sockets);
@@ -72,6 +74,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 this.server.emit('presence_update', { userId, status: 'offline', lastSeenAt: lastSeenAt.toISOString() });
             }).catch(error => console.error('Failed to persist user lastSeenAt:', error));
         }
+    }
+
+    @SubscribeMessage('presence_heartbeat')
+    async handlePresenceHeartbeat(@ConnectedSocket() client: Socket) {
+        const userId = client.data?.userId;
+        if (!userId || !Types.ObjectId.isValid(userId)) return { status: 'unauthorized' };
+        const lastSeenAt = new Date();
+        await this.userModel.updateOne({ _id: userId }, { $set: { lastSeenAt } }).exec();
+        return { status: 'ok', lastSeenAt: lastSeenAt.toISOString() };
     }
 
     @SubscribeMessage('identify')
