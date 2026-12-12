@@ -99,7 +99,7 @@ export class AdminController {
     const filter: Record<string, any> = {};
     if (search) {
       const normalized = search.replace(/^@/, '').replace(/\s+/g, ' ').trim();
-      const escapeRegex = (value: string) => value.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&');
+      const escapeRegex = (value: string) => value.split('').map((char) => '.*+?^$()|[]'.includes(char) || char === String.fromCharCode(92) ? String.fromCharCode(92) + char : char).join('');
       const regex = new RegExp(escapeRegex(normalized), 'i');
 
       // Search multi-word names as one combined first+last name. This prevents
