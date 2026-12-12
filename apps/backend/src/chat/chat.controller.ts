@@ -3,16 +3,22 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ChatService } from './chat.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { diskStorage } from 'multer';
-import { extname, join } from 'path';
-import { randomBytes } from 'crypto';
+import { memoryStorage } from 'multer';
+import { extname } from 'path';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection } from 'mongoose';
+import { GridFSBucket } from 'mongodb';
+import { Readable } from 'stream';
 
 @ApiTags('Chat & AI')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('chat')
 export class ChatController {
-    constructor(private readonly chatService: ChatService) { }
+    constructor(
+        private readonly chatService: ChatService,
+        @InjectConnection() private readonly connection: Connection,
+    ) { }
 
     @Get()
     @ApiOperation({ summary: 'Get user chat list' })
@@ -40,13 +46,7 @@ export class ChatController {
 
     @Post('upload')
     @UseInterceptors(FileInterceptor('file', {
-        storage: diskStorage({
-            destination: join(process.cwd(), 'uploads', 'chat'),
-            filename: (_req, file, cb) => {
-                const extension = extname(file.originalname).toLowerCase();
-                return cb(null, `${randomBytes(16).toString('hex')}${extension}`);
-            }
-        }),
+        storage: memoryStorage(),
         limits: { fileSize: 100 * 1024 * 1024, files: 1 },
         fileFilter: (_req, file, cb) => {
             const allowedExtensions = new Set(['.jpg','.jpeg','.png','.webp','.gif','.bmp','.svg','.mp4','.webm','.mov','.m4v','.mp3','.m4a','.wav','.ogg','.opus','.aac','.pdf','.doc','.docx','.xls','.xlsx','.ppt','.pptx','.txt','.csv','.rtf','.md','.json','.xml','.zip','.rar','.7z','.apk']);
@@ -55,14 +55,24 @@ export class ChatController {
             cb(null, true);
         }
     }))
-    @ApiOperation({ summary: 'Upload file for chat' })
+    @ApiOperation({ summary: 'Upload file for chat using persistent MongoDB GridFS storage' })
     async uploadFile(@UploadedFile() file: Express.Multer.File) {
-        if (!file) throw new Error('File upload failed');
+        if (!file?.buffer?.length) throw new Error('File upload failed: empty attachment');
+        const bucket = new GridFSBucket(this.connection.db!, { bucketName: 'chatFiles' });
+        const upload = bucket.openUploadStream(file.originalname, {
+            contentType: file.mimetype || 'application/octet-stream',
+            metadata: { originalName: file.originalname, uploadedAt: new Date() }
+        });
+        await new Promise<void>((resolve, reject) => {
+            upload.once('finish', () => resolve());
+            upload.once('error', reject);
+            Readable.from(file.buffer).pipe(upload);
+        });
         const configuredBase = process.env.PUBLIC_API_URL || process.env.BACKEND_URL || 'https://femospace.onrender.com';
-        const normalizedBase = configuredBase.endsWith('/') ? configuredBase.slice(0, -1) : configuredBase;
+        const normalizedBase = configuredBase.replace(/\\/+$/, '');
         const publicBase = normalizedBase.endsWith('/api') ? normalizedBase.slice(0, -4) : normalizedBase;
         return {
-            url: `${publicBase}/uploads/chat/${file.filename}`,
+            url: `${publicBase}/chat-files/${upload.id.toString()}`,
             fileName: file.originalname,
             size: file.size,
             mimetype: file.mimetype
