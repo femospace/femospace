@@ -362,7 +362,7 @@ export class AdminController {
       user.email,
       labels[verificationType],
       emailMessage[verificationType],
-      verificationType === 'KYC' ? 'https://femospace.space/monetization/kyc' : 'https://femospace.space/verify/contact',
+      verificationType === 'KYC' ? 'https://femospace.space/monetization/kyc' : `https://femospace.space/verify/contact?type=${verificationType.toLowerCase()}`,
     );
     await this.notifications.create({
       userId: String(user._id),
