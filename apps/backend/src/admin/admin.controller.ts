@@ -40,7 +40,7 @@ export class AdminController {
   ) {}
 
   private async sendVerificationEmail(to: string, title: string, message: string, actionUrl: string) {
-    if (!to || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)) {
+    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       throw new BadRequestException('User does not have a valid email address for verification notices');
     }
     const apiKey = this.config.get<string>('RESEND_API_KEY');
@@ -54,7 +54,7 @@ export class AdminController {
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         from, to: [to], subject: 'Action required: ' + title + ' - FemoSpace',
-        text: title + '\\n\\n' + message + '\\n\\nOpen FemoSpace: ' + actionUrl,
+        text: title + '\n\n' + message + '\n\nOpen FemoSpace: ' + actionUrl,
         html: '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:28px;color:#202124"><h2>' + safe(title) + '</h2><p>' + safe(message) + '</p><p><a href="' + safe(actionUrl) + '" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px">Open FemoSpace</a></p><p style="font-size:12px;color:#666">This notice was sent because the FemoSpace team requested an account verification.</p></div>',
       }),
     });
