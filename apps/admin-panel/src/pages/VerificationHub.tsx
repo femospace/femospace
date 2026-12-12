@@ -1,129 +1,96 @@
-import React from 'react';
-import { Phone, Star, ShieldCheck, Briefcase, FileText, CheckCircle, XCircle, Search, MessageSquare } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, ShieldCheck, Phone, Mail, FileText, Search, CheckCircle2, Clock3, XCircle } from 'lucide-react';
+import { API_BASE_URL } from '../config';
+import { adminAuthService } from '../services/adminAuth.service';
+
+type VerificationRequest = {
+  _id: string;
+  verificationType: 'EMAIL' | 'PHONE' | 'KYC';
+  status: string;
+  reason?: string;
+  createdAt?: string;
+  userId?: {
+    _id?: string; username?: string; email?: string; femoMail?: string; femoId?: number;
+    phone?: { countryCode?: string; number?: string };
+    profile?: { firstName?: string; lastName?: string };
+  } | string;
+};
 
 export const VerificationHub: React.FC = () => {
-    return (
-        <div className="space-y-12 animate-fade-in pb-20">
-            {/* Action Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-                {[
-                    { label: 'Pending Phone', value: '18', icon: <Phone size={24} className="text-blue-400" /> },
-                    { label: 'VIP Requests', value: '06', icon: <Star size={24} className="text-amber-400" /> },
-                    { label: 'Business Apps', value: '24', icon: <Briefcase size={24} className="text-indigo-400" /> },
-                    { label: 'Payment Proofs', value: '82', icon: <FileText size={24} className="text-emerald-400" /> },
-                ].map((item, i) => (
-                    <div key={i} className="glass-card p-8 group hover:bg-white/5 transition-all text-center">
-                        <div className="w-16 h-16 bg-white/5 rounded-3xl flex items-center justify-center border border-white/10 mx-auto mb-6 group-hover:scale-110 transition-transform">
-                            {item.icon}
-                        </div>
-                        <h3 className="text-4xl font-black text-white italic tracking-tighter">{item.value}</h3>
-                        <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mt-2">{item.label}</p>
-                    </div>
-                ))}
-            </div>
+  const [requests, setRequests] = useState<VerificationRequest[]>([]);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<'PENDING'|'ALL'>('PENDING');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-10">
-                {/* Phone & Account Manual Verification */}
-                <div className="glass-card">
-                    <div className="p-8 border-b border-white/5 flex justify-between items-center bg-gradient-to-r from-blue-600/5 to-transparent">
-                        <h3 className="text-xl font-black text-white italic tracking-tighter uppercase">Identity Signal Hub</h3>
-                        <div className="flex gap-2">
-                            <div className="relative">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                                <input placeholder="Search user ID..." className="bg-white/5 border border-white/10 rounded-xl py-1.5 pl-9 pr-3 text-[10px] text-white focus:outline-none w-32" />
-                            </div>
-                        </div>
-                    </div>
-                    <div className="divide-y divide-white/5">
-                        {[
-                            { user: 'Satoshi_99', type: 'PHONE_PROOF', detail: 'Telecom invoice #8293', date: '5m ago' },
-                            { user: 'Digital_Asset', type: 'BUSINESS_VERIFICATION', detail: 'Tax ID & Incorporation Documents', date: '34m ago' },
-                            { user: 'Femo_Creator_01', type: 'CREATOR_VERIFIED', detail: 'Verified Social Proof (100K+ followers)', date: '1h ago' },
-                        ].map((item, i) => (
-                            <div key={i} className="p-6 hover:bg-white/2 transition-all flex items-center justify-between group">
-                                <div className="flex items-center gap-5">
-                                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${item.type.includes('PHONE') ? 'bg-blue-600/10 text-blue-400' :
-                                        item.type.includes('CREATOR') ? 'bg-amber-600/10 text-amber-500' : 'bg-indigo-600/10 text-indigo-400'
-                                        }`}>
-                                        {item.type.includes('PHONE') ? <Phone size={20} /> : item.type.includes('CREATOR') ? <Star size={20} /> : <Briefcase size={20} />}
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <p className="text-sm font-black text-white uppercase italic tracking-wider">@{item.user}</p>
-                                            <span className="text-[8px] font-bold text-slate-600 italic">[{item.date}]</span>
-                                        </div>
-                                        <p className="text-[10px] font-bold text-slate-500 mt-1 uppercase tracking-tight">{item.type.replace('_', ' ')} • <span className="text-slate-400 font-medium italic">{item.detail}</span></p>
-                                    </div>
-                                </div>
-                                <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button className="p-2 bg-emerald-600/10 text-emerald-500 rounded-lg hover:bg-emerald-600/20 transition-all">
-                                        <CheckCircle size={18} />
-                                    </button>
-                                    <button className="p-2 bg-rose-600/10 text-rose-500 rounded-lg hover:bg-rose-600/20 transition-all">
-                                        <XCircle size={18} />
-                                    </button>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const token = adminAuthService.getToken();
+      if (!token) throw new Error('Admin session expired. Please sign in again.');
+      const response = await fetch(`${API_BASE_URL}/admin/verifications`, { headers: { Authorization: `Bearer ${token}` } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || `Could not load verification queue (${response.status})`);
+      if (result.source !== 'mongodb' || !Array.isArray(result.requests)) throw new Error('Verification queue returned an invalid database response');
+      setRequests(result.requests);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to load verification requests'); }
+    finally { setLoading(false); }
+  }, []);
 
-                {/* Payment Proof Verification (Bank Transfers) */}
-                <div className="glass-card">
-                    <div className="p-8 border-b border-white/5 flex justify-between items-center bg-gradient-to-r from-emerald-600/5 to-transparent">
-                        <h3 className="text-xl font-black text-white italic tracking-tighter uppercase">Financial Ledger Proofs</h3>
-                        <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest bg-emerald-400/10 px-3 py-1 rounded-full border border-emerald-400/20">Audit Active</span>
-                        </div>
-                    </div>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left">
-                            <thead>
-                                <tr className="bg-white/2 border-b border-white/5">
-                                    <th className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest underline decoration-white/10">Transaction Entity</th>
-                                    <th className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest underline decoration-white/10">Value</th>
-                                    <th className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest underline decoration-white/10 text-center">Status</th>
-                                    <th className="px-6 py-4 text-[9px] font-black text-slate-500 uppercase tracking-widest underline decoration-white/10 text-right">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-white/5">
-                                {[1, 2, 3, 4].map((idx) => (
-                                    <tr key={idx} className="hover:bg-white/2 transition-colors">
-                                        <td className="px-6 py-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center text-slate-400 border border-white/10 italic">#TX</div>
-                                                <div>
-                                                    <p className="text-xs font-black text-white uppercase italic tracking-tighter">BANK_W_{idx}892</p>
-                                                    <p className="text-[8px] font-bold text-slate-500 tracking-[0.1em]">User: Nexus_Matrix_{idx}</p>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-6 py-4">
-                                            <p className="text-xs font-black text-white italic tracking-tight">${(idx * 1250).toLocaleString()}.00</p>
-                                        </td>
-                                        <td className="px-6 py-4 text-center">
-                                            <span className="px-2 py-0.5 bg-amber-500/10 text-amber-500 text-[8px] font-black rounded uppercase border border-amber-500/20 shadow-[0_0_8px_rgba(245,158,11,0.2)]">PENDING</span>
-                                        </td>
-                                        <td className="px-6 py-4 text-right">
-                                            <div className="flex justify-end gap-2">
-                                                <button className="p-1.5 bg-blue-600/10 text-blue-400 rounded-lg hover:bg-blue-600/20 transition-all">
-                                                    <ShieldCheck size={14} />
-                                                </button>
-                                                <button className="p-1.5 bg-white/5 text-slate-400 rounded-lg hover:bg-white/10 transition-all">
-                                                    <MessageSquare size={14} />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    <div className="p-6 bg-white/2 border-t border-white/5 text-center">
-                        <button className="text-[9px] font-black text-slate-600 uppercase tracking-[0.2em] hover:text-white transition-all italic underline decoration-slate-700 underline-offset-4">Run comprehensive fraud reconciliation audit</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
+  useEffect(() => { void load(); }, [load]);
+
+  const visible = useMemo(() => requests.filter(item => {
+    if (status === 'PENDING' && item.status !== 'PENDING') return false;
+    const user = typeof item.userId === 'object' && item.userId ? item.userId : {};
+    const name = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ');
+    const haystack = [name, user.username, user.email, user.femoMail, user.femoId, user.phone?.number, item.verificationType, item.status].join(' ').toLowerCase();
+    return haystack.includes(query.trim().toLowerCase());
+  }), [requests, status, query]);
+
+  const counts = useMemo(() => ({
+    pending: requests.filter(x => x.status === 'PENDING').length,
+    email: requests.filter(x => x.status === 'PENDING' && x.verificationType === 'EMAIL').length,
+    phone: requests.filter(x => x.status === 'PENDING' && x.verificationType === 'PHONE').length,
+    kyc: requests.filter(x => x.status === 'PENDING' && x.verificationType === 'KYC').length,
+  }), [requests]);
+
+  const userLabel = (item: VerificationRequest) => {
+    const user = typeof item.userId === 'object' && item.userId ? item.userId : {};
+    return {
+      name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'Unknown user',
+      detail: [user.email, user.femoMail, user.femoId ? `Femo ID: ${user.femoId}` : null, user.phone?.number ? `${user.phone.countryCode || ''} ${user.phone.number}` : null].filter(Boolean).join(' · '),
+    };
+  };
+
+  return <div className="space-y-6 animate-fade-in pb-16">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h2 className="text-2xl font-black text-white">Verification Requests</h2><p className="mt-1 text-sm text-slate-400">Live pending requests from MongoDB. Requests appear here after an admin asks a user to verify.</p></div>
+      <button onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><RefreshCw size={16}/>Refresh</button>
+    </div>
+    {notice && <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">{notice}</p>}
+    {error && <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">{error}</p>}
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {[['Pending',counts.pending,Clock3],['Email',counts.email,Mail],['Phone',counts.phone,Phone],['KYC',counts.kyc,FileText]].map(([label,value,Icon]: any) => <div key={label} className="rounded-2xl border border-white/10 bg-slate-900 p-5"><div className="flex items-center justify-between text-slate-400"><span className="text-xs font-bold uppercase">{label}</span><Icon size={18}/></div><p className="mt-3 text-3xl font-black text-white">{value}</p></div>)}
+    </div>
+    <div className="flex flex-col gap-3 sm:flex-row">
+      <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search name, username, email, phone or Femo ID" className="w-full rounded-xl border border-slate-700 bg-slate-900 py-3 pl-10 pr-4 text-sm text-white outline-none focus:border-blue-500"/></div>
+      <select value={status} onChange={e=>setStatus(e.target.value as 'PENDING'|'ALL')} className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white"><option value="PENDING">Pending only</option><option value="ALL">All requests</option></select>
+    </div>
+    {loading ? <p className="rounded-xl bg-slate-900 p-6 text-slate-300">Loading verification requests…</p> : visible.length ? <div className="space-y-3">
+      {visible.map(item => {
+        const user = userLabel(item);
+        const Icon = item.verificationType === 'EMAIL' ? Mail : item.verificationType === 'PHONE' ? Phone : ShieldCheck;
+        return <article key={item._id} className="rounded-2xl border border-slate-700/70 bg-slate-900 p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3"><div className="rounded-xl bg-blue-500/10 p-3 text-blue-300"><Icon size={20}/></div><div className="min-w-0"><h3 className="font-bold text-white">{user.name}</h3><p className="mt-1 break-words text-xs text-slate-400">{user.detail}</p><p className="mt-2 text-xs font-bold text-blue-300">{item.verificationType} VERIFICATION</p></div></div>
+            <span className={`rounded-full px-3 py-1 text-xs font-bold ${item.status === 'PENDING' ? 'bg-amber-500/15 text-amber-200' : item.status === 'VERIFIED' ? 'bg-emerald-500/15 text-emerald-200' : 'bg-rose-500/15 text-rose-200'}`}>{item.status}</span>
+          </div>
+          {item.reason && <p className="mt-3 text-sm text-slate-300">Reason: {item.reason}</p>}
+          <p className="mt-3 text-xs text-slate-500">Requested: {item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Date unavailable'}</p>
+          {item.status === 'PENDING' && <p className="mt-3 flex items-center gap-2 text-xs text-amber-200"><Clock3 size={14}/> Waiting for the user to complete the verification from their FemoSpace account.</p>}
+        </article>;
+      })}
+    </div> : <div className="rounded-2xl border border-slate-700 bg-slate-900 p-10 text-center text-slate-400"><CheckCircle2 className="mx-auto mb-3 text-emerald-400" size={30}/>{status === 'PENDING' ? 'No pending verification requests.' : 'No verification requests found.'}</div>}
+  </div>;
 };
