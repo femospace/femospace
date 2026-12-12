@@ -369,6 +369,15 @@ export class AdminController {
       { $set: { requestedBy: adminId, reason: String(body?.reason || '').trim() } },
       { new: true, upsert: true, setDefaultsOnInsert: true },
     ).exec();
+    // A repeat request must reopen the actual verification state, not just create a notice.
+    if (verificationType === 'EMAIL') {
+      await this.users.updateOne({ _id: user._id }, { $set: { isEmailVerified: false } }).exec();
+    } else if (verificationType === 'PHONE') {
+      await this.users.updateOne(
+        { _id: user._id },
+        { $set: { isPhoneVerified: false, 'phone.verified': false } },
+      ).exec();
+    }
     if (verificationType === 'KYC') {
       await this.kycProfiles.findOneAndUpdate(
         { userId: user._id } as any,
