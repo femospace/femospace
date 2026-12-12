@@ -29,11 +29,6 @@ async function bootstrap() {
   expressInstance.use(cookieParser());
   expressInstance.use(helmet({ crossOriginResourcePolicy: false }));
   expressInstance.use('/uploads', express.static(uploadRoot));
-    fallthrough: false,
-    setHeaders: (res) => {
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-    },
-  }));
 
   const allowedOrigins = [
     'https://femospace.space',
