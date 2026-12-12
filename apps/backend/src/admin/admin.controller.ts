@@ -238,7 +238,9 @@ export class AdminController {
   @Roles('admin')
   async listTasks(@Req() req: any) {
     const id = String(req.user?.adminId || req.user?.sub || '');
-    const filter = this.isTaskApprover(req) ? {} : { $or: [{ status: 'OPEN' }, { assigneeId: id }] };
+    const role = String(req.user?.adminRole || '');
+    const isAPlus = ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(role);
+    const filter = isAPlus ? {} : { $or: [{ $and: [{ status: 'OPEN' }, { assignToGroup: { $ne: 'A_PLUS' } }] }, { assigneeId: id }] };
     const items = await this.tasks.find(filter).sort({ createdAt: -1 }).lean().exec();
     return { source: 'mongodb', items, total: items.length };
   }
