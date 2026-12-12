@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import { CreateUserDto } from '../users/dto/create-user.dto';
 import { LoginDto } from './dto/login.dto';
 import { LoginIdentifierDto } from './dto/login-identifier.dto';
+import { NotificationsService } from '../notifications/notifications.service';
 import { getIdentifierQueryFilter, validateIdentifier } from './utils/identifier.utils';
 
 @Injectable()
@@ -20,6 +21,7 @@ export class AuthService {
         private configService: ConfigService,
         private securityService: SecurityService,
         private auditService: AuditService,
+        private notificationsService: NotificationsService,
     ) { }
 
     async register(createUserDto: CreateUserDto) {
@@ -495,6 +497,11 @@ export class AuthService {
             status: 'SUCCESS',
             metadata: { femoId: user.femoId, femoMail: user.femoMail },
             ...context,
+        });
+
+        await this.notificationsService.createNotification({
+            userId: user._id.toString(), type: 'login', category: 'system', title: 'New sign-in',
+            message: 'Your Femo Space account was signed in successfully.', priority: 'high',
         });
 
         // 13) Return response
