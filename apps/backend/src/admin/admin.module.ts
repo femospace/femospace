@@ -3,12 +3,18 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from '../users/schemas/user.schema';
+import { KYCProfile, KYCProfileSchema } from '../kyc/schemas/kyc-profile.schema';
+import { KYCDocument, KYCDocumentSchema } from '../kyc/schemas/kyc-document.schema';
 import { AdminController } from './admin.controller';
 
 @Module({
   imports: [
     ConfigModule,
-    MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
+    MongooseModule.forFeature([
+      { name: User.name, schema: UserSchema },
+      { name: KYCProfile.name, schema: KYCProfileSchema },
+      { name: KYCDocument.name, schema: KYCDocumentSchema },
+    ]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: async (config: ConfigService) => ({
