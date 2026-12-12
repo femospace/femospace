@@ -7,6 +7,7 @@ import { Reaction, ReactionDocument } from './schemas/reaction.schema';
 import { CreatePostDto } from './dto/create-post.dto';
 import { UsersService } from '../users/users.service';
 import { FollowsService } from '../follows/follows.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class PostsService {
@@ -16,6 +17,7 @@ export class PostsService {
         @InjectModel(Reaction.name) private reactionModel: Model<ReactionDocument>,
         private usersService: UsersService,
         private followsService: FollowsService,
+        private notificationsService: NotificationsService,
     ) { }
 
     async create(userId: string, createPostDto: CreatePostDto): Promise<PostDocument> {
@@ -42,7 +44,27 @@ export class PostsService {
             contentSafetyLevel: safetyLevel,
         });
 
-        return createdPost.save();
+        const savedPost = await createdPost.save();
+        if (savedPost.status === 'published' && (savedPost.visibility === 'public' || !savedPost.visibility)) {
+            const followers = await this.followsService.getFollowers(userId, 1000, 0);
+            const senderName = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'Someone';
+            const contentType = savedPost.type === 'reel' ? 'reel' : savedPost.type === 'video' ? 'video' : 'post';
+            await this.notificationsService.createMany(followers.map((row: any) => ({
+                userId: String(row.followerId?._id || row.followerId), type: 'new_content', category: 'content',
+                title: `New ${contentType}`, message: `${senderName} shared a new ${contentType}.`,
+                senderId: userId, senderName, senderUsername: user.username, senderAvatarUrl: user.profile?.avatarUrl,
+                entityType: contentType, entityId: String(savedPost._id), priority: 'low' as const,
+            })));
+            const mentions = Array.isArray((createPostDto as any).mentions) ? (createPostDto as any).mentions : [];
+            const mentionedIds = [...new Set(mentions.map((id: any) => String(typeof id === 'string' ? id : id?.userId || id?._id || '')).filter((id: string) => Types.ObjectId.isValid(id) && id !== userId))];
+            if (mentionedIds.length) await this.notificationsService.createMany(mentionedIds.map((id: string) => ({
+                userId: id, type: 'mention', category: 'social', title: 'You were mentioned',
+                message: `${senderName} mentioned you in a post.`, senderId: userId, senderName,
+                senderUsername: user.username, senderAvatarUrl: user.profile?.avatarUrl,
+                entityType: contentType, entityId: String(savedPost._id), priority: 'medium' as const,
+            })));
+        }
+        return savedPost;
     }
 
     private analyzeContent(dto: CreatePostDto): 'safe' | 'restricted' {
@@ -96,6 +118,7 @@ export class PostsService {
     }
     async react(userId: string, postId: string, type: string) {
         // Find existing reaction
+        const targetPost = await this.postModel.findById(postId).select('ownerId type').exec();
         const existing = await this.reactionModel.findOne({ postId: new Types.ObjectId(postId), userId: new Types.ObjectId(userId) });
 
         if (existing) {
@@ -115,6 +138,16 @@ export class PostsService {
             const reaction = new this.reactionModel({ postId, userId, type });
             await reaction.save();
             await this.updatePostStats(postId, 'likes', 1);
+            if (targetPost && String(targetPost.ownerId) !== userId) {
+                const actor = await this.usersService.findById(userId);
+                const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
+                await this.notificationsService.createNotification({
+                    userId: String(targetPost.ownerId), type: 'like', category: 'social', title: 'New like',
+                    message: `${senderName} liked your ${targetPost.type || 'post'}.`, senderId: userId,
+                    senderName, senderUsername: actor?.username, senderAvatarUrl: actor?.profile?.avatarUrl,
+                    entityType: targetPost.type || 'post', entityId: postId, priority: 'medium',
+                });
+            }
             return { added: true, type };
         }
     }
@@ -128,6 +161,8 @@ export class PostsService {
     }
 
     async addComment(userId: string, postId: string, content: string, parentId?: string) {
+        const targetPost = await this.postModel.findById(postId).select('ownerId type').exec();
+        const parentComment = parentId ? await this.commentModel.findById(parentId).select('userId').exec() : null;
         const comment = new this.commentModel({
             postId: new Types.ObjectId(postId),
             userId: new Types.ObjectId(userId),
@@ -136,6 +171,18 @@ export class PostsService {
         });
         const savedComment = await comment.save();
         await this.updatePostStats(postId, 'comments', 1);
+        const recipientId = parentComment ? String(parentComment.userId) : targetPost ? String(targetPost.ownerId) : '';
+        if (recipientId && recipientId !== userId) {
+            const actor = await this.usersService.findById(userId);
+            const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
+            await this.notificationsService.createNotification({
+                userId: recipientId, type: parentComment ? 'reply' : 'comment', category: 'social',
+                title: parentComment ? 'New reply' : 'New comment',
+                message: parentComment ? `${senderName} replied to your comment.` : `${senderName} commented on your ${targetPost?.type || 'post'}.`,
+                senderId: userId, senderName, senderUsername: actor?.username, senderAvatarUrl: actor?.profile?.avatarUrl,
+                entityType: targetPost?.type || 'post', entityId: postId, priority: 'medium',
+            });
+        }
         return savedComment;
     }
 
