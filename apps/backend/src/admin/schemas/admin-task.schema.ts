@@ -11,7 +11,9 @@ export class AdminTask {
   @Prop({ default: 'ALL', enum: ['ALL','A_PLUS'] }) assignToGroup: string;
   @Prop({ default: 'A_PLUS_ALLOWED', enum: ['A_PLUS_ALLOWED','SUPER_ADMIN_ONLY'] }) approvalMode: string;
   @Prop({ default: 'OPEN', enum: ['OPEN','IN_PROGRESS','SUBMITTED','APPROVED','REJECTED'] }) status: string;
-  @Prop({ default: 'ASSIGNED', enum: ['ASSIGNED','EMERGENCY','SELF_SELECTED'] }) taskSource: string;\n  @Prop({ default: 'NORMAL', enum: ['NORMAL','HIGH','URGENT'] }) priority: string;\n  @Prop({ default: null }) dueAt?: Date;
+  @Prop({ default: 'ASSIGNED', enum: ['ASSIGNED','EMERGENCY','SELF_SELECTED'] }) taskSource: string;
+  @Prop({ default: 'NORMAL', enum: ['NORMAL','HIGH','URGENT'] }) priority: string;
+  @Prop({ default: null }) dueAt?: Date;
   @Prop({ default: null }) assigneeId?: string;
   @Prop({ default: '' }) assigneeName?: string;
   @Prop({ default: '' }) submission?: string;
