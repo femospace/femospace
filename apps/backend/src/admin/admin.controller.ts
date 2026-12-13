@@ -811,11 +811,24 @@ export class AdminController {
     if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Tasks are restricted to Super Admin and A+ Accountant');
     const parsedLimit = Math.min(500, Math.max(1, Number.parseInt(limit, 10) || 200));
     const items = await this.audit.findAdminActivities({ limit: parsedLimit });
+    const userIds = [...new Set(items.map((item: any) => String(item.metadata?.targetRecordId || '')).filter((id: string) => Types.ObjectId.isValid(id)))];
+    const staffIds = [...new Set(items.map((item: any) => String(item.metadata?.actorAdminId || '')).filter((id: string) => Types.ObjectId.isValid(id)))];
+    const [users, staff] = await Promise.all([
+      userIds.length ? this.users.find({ _id: { $in: userIds } }).select('femoId username femoMail email phone.countryCode phone.number profile.firstName profile.lastName profile.avatarUrl').lean().exec() : [],
+      staffIds.length ? this.staff.find({ _id: { $in: staffIds } }).select('firstName lastName serviceNumber role department jobTitle email phone avatarUrl').lean().exec() : [],
+    ]);
+    const userMap = new Map(users.map((user: any) => [String(user._id), user]));
+    const staffMap = new Map(staff.map((employee: any) => [String(employee._id), employee]));
+    const enriched = items.map((item: any) => {
+      const metadata = item.metadata || {};
+      return { ...item, metadata: { ...metadata, targetUser: userMap.get(String(metadata.targetRecordId || '')) || null, actorEmployee: staffMap.get(String(metadata.actorAdminId || '')) || null } };
+    });
     const normalized = String(q || '').trim().toLowerCase();
-    const filtered = items.filter((item: any) => {
+    const filtered = enriched.filter((item: any) => {
       const metadata = item.metadata || {};
       const categoryMatch = !category || String(metadata.department || metadata.actorRole || '').toLowerCase().includes(String(category).toLowerCase());
-      const text = [metadata.actorName, metadata.actorRole, metadata.department, metadata.method, metadata.endpoint, item.action, metadata.targetRecordId].join(' ').toLowerCase();
+      const user = metadata.targetUser || {};
+      const text = [metadata.actorName, metadata.actorRole, metadata.department, metadata.method, metadata.endpoint, item.action, metadata.targetRecordId, user.username, user.femoId, user.femoMail, user.email, user.profile?.firstName, user.profile?.lastName].join(' ').toLowerCase();
       return categoryMatch && (!normalized || text.includes(normalized));
     });
     return { source: 'mongodb', items: filtered, total: filtered.length, generatedAt: new Date().toISOString() };
