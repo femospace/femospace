@@ -619,7 +619,7 @@ export class AdminController {
   @Patch('personnel/:id')
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async updatePersonnel(@Param('id') id:string,@Body() body:any){
-    const fields=['firstName','lastName','email','phone','role','status','department','jobTitle','address','dateOfBirth','gender','nationalId','emergencyContactName','emergencyContactPhone','education','experience','skills','notes','hiredAt'];
+    const fields=['firstName','lastName','email','phone','avatarUrl','role','status','department','jobTitle','address','dateOfBirth','gender','nationalId','emergencyContactName','emergencyContactPhone','education','experience','skills','notes','hiredAt'];
     const update:any={};for(const key of fields)if(body[key]!==undefined)update[key]=body[key];
     if(body.secretKey){if(body.secretKey.length<12)throw new BadRequestException('Password must contain at least 12 characters');update.passwordHash=await argon2.hash(body.secretKey);}
     const item=await this.staff.findByIdAndUpdate(id,{$set:update},{new:true,runValidators:true}).select('-passwordHash').lean().exec();
