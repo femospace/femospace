@@ -24,6 +24,22 @@ export class AuthService {
         private notificationsService: NotificationsService,
     ) { }
 
+
+    private async assertAccountAllowed(user: any) {
+        if (user.status === 'deleted') throw new ForbiddenException('This FemoSpace account has been permanently deleted.');
+        if (!['banned', 'suspended', 'blocked'].includes(user.status)) return;
+        const expiresAt = user.accountRestriction?.expiresAt ? new Date(user.accountRestriction.expiresAt) : null;
+        if (expiresAt && expiresAt.getTime() <= Date.now()) {
+            await this.usersService.update(user._id.toString(), { status: 'active', accountRestriction: null } as any);
+            user.status = 'active';
+            user.accountRestriction = null;
+            return;
+        }
+        const label = user.status === 'banned' ? 'temporarily banned' : user.status === 'suspended' ? 'suspended' : 'blocked';
+        throw new ForbiddenException('Your account is ' + label + (expiresAt ? ' until ' + expiresAt.toISOString() : '') +
+            (user.accountRestriction?.reason ? '. Reason: ' + user.accountRestriction.reason : ''));
+    }
+
     async register(createUserDto: CreateUserDto) {
         throw new ForbiddenException('Please use the email-verified registration process.');
         const hash = await argon2.hash(createUserDto.password);
@@ -75,6 +91,8 @@ export class AuthService {
             await this.auditService.log({ userId: user._id.toString(), action: 'LOGIN_ATTEMPT_EMAIL_UNVERIFIED', category: 'AUTH', status: 'FAILURE', ...context });
             throw new ForbiddenException('Email not verified. Please verify your email before logging in.');
         }
+
+        await this.assertAccountAllowed(user);
 
         // Assess risk before proceeding
         const risk = await this.securityService.assessRisk(user._id.toString(), context);
@@ -142,6 +160,7 @@ export class AuthService {
         if (!user || !user.security.mfaSecret) {
             throw new ForbiddenException('Invalid request');
         }
+        await this.assertAccountAllowed(user);
 
         const isValid = await this.securityService.verifyMfaToken(token, user.security.mfaSecret);
         if (!isValid) {
@@ -198,6 +217,7 @@ export class AuthService {
 
             const user = await this.usersService.findById(payload.sub);
             if (!user || !user.security.refreshTokenHash) throw new ForbiddenException('Access Denied');
+            await this.assertAccountAllowed(user);
 
             const rtMatches = await argon2.verify(user.security.refreshTokenHash, rt);
             if (!rtMatches) throw new ForbiddenException('Access Denied'); // Reuse detection implied here if hash is different
@@ -390,6 +410,8 @@ export class AuthService {
             });
             throw new ForbiddenException('Invalid identifier or password');
         }
+
+        await this.assertAccountAllowed(user);
 
         // Email verification is mandatory before issuing a session or token.
         if (!user.isEmailVerified) {
