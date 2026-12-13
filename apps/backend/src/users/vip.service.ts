@@ -93,10 +93,13 @@ export class VipService {
         if (q) {
             const escaped = q.replace(/[.*+?^$()|[\]\\]/g, '\\$&');
             const rx = new RegExp(escaped, 'i');
+            const usernameRx = new RegExp(escaped.replace(/^@/, ''), 'i');
             const userOr: any[] = [
-                { username: rx }, { email: rx }, { femoMail: rx },
+                { username: usernameRx }, { email: rx }, { femoMail: rx },
                 { 'phone.number': rx }, { 'phone.countryCode': rx },
                 { 'profile.firstName': rx }, { 'profile.lastName': rx },
+                { $expr: { $regexMatch: { input: { $concat: [{ $ifNull: ['$profile.firstName', ''] }, ' ', { $ifNull: ['$profile.lastName', ''] }] }, regex: escaped.replace(/^@/, ''), options: 'i' } } },
+                { $expr: { $regexMatch: { input: { $concat: [{ $ifNull: ['$phone.countryCode', ''] }, ' ', { $ifNull: ['$phone.number', ''] }] }, regex: escaped, options: 'i' } } },
             ];
             if (/^\d+$/.test(q)) userOr.push({ femoId: Number(q) });
             const matchedUsers = await this.userModel.find({ $or: userOr }).select('_id').lean().exec();
