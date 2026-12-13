@@ -10,6 +10,7 @@ const departmentAccess: Record<string, string[]> = {
   verifications: ['kyc & verification', 'trust & safety', 'trust and safety', 'customer support', 'legal & compliance'],
   marketplace: ['creator partnerships', 'sales & business development', 'sales and business development', 'operations'],
   payments: ['finance & accounting', 'finance and accounting'],
+  vip: ['finance & accounting', 'finance and accounting'],
   ads: ['marketing', 'content & community', 'content and community', 'creator partnerships'],
   creators: ['creator partnerships', 'content & community', 'content and community', 'marketing'],
   'ai-tools': ['engineering & development', 'engineering and development', 'product & design', 'product and design'],
@@ -34,10 +35,10 @@ export class RolesGuard implements CanActivate {
     if (!requiredRoles.some((role) => user?.roles?.includes(role))) return false;
 
     const path = String(request.originalUrl || request.url || '').split('?')[0];
-    if (!path.startsWith('/admin/')) return true;
+    if (!path.startsWith('/admin/') && !path.startsWith('/vip/admin/')) return true;
     if (user?.adminRole === 'SUPER_ADMIN') return true;
 
-    const route = path.replace(/^\/admin\//, '').split('/')[0];
+    const route = path.startsWith('/vip/admin/') ? 'vip' : path.replace(/^\/admin\//, '').split('/')[0];
     if (route === 'personnel') return false;
     if (route === 'dashboard' || route === 'my-messages' || route === 'messages') return true;
     if (leadership.includes(user?.adminRole)) return true;
