@@ -20,6 +20,13 @@ export class VipPurchase {
     @Prop()
     transactionId: string;
 
+    // Unique reservation key prevents two concurrent first-purchase discounts per account.
+    @Prop({ sparse: true, unique: true })
+    introOfferKey?: string;
+
+    @Prop({ default: false })
+    isIntroOffer: boolean;
+
     @Prop({ required: true })
     durationMonths: number; // 1, 3, 6, 12
 
