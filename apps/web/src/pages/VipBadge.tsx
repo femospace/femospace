@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { ChevronLeft, Zap, Shield, Star, Rocket, Check } from 'lucide-react';
+import { ChevronLeft, Zap, Shield, Star, Rocket } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { vipService } from '../services/badge.service';
 import { UserBadge } from '../components/common/UserBadge';
@@ -8,11 +8,10 @@ import { useAuth } from '../contexts/AuthContext';
 
 export const VipBadge: React.FC = () => {
     const navigate = useNavigate();
-    const { user, refreshUser } = useAuth();
+    const { user } = useAuth();
     const [loading, setLoading] = useState(true);
     const [buying, setBuying] = useState(false);
     const [pricing, setPricing] = useState<any>(null);
-    const [success, setSuccess] = useState(false);
 
     useEffect(() => {
         fetchPricing();
@@ -48,20 +47,6 @@ export const VipBadge: React.FC = () => {
     if (loading) return (
         <div className="min-h-screen flex items-center justify-center bg-[#f8fafc] dark:bg-[#0f172a]">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
-        </div>
-    );
-
-    if (success) return (
-        <div className="min-h-screen flex flex-col items-center justify-center bg-[#f8fafc] dark:bg-[#0f172a] p-6 text-center">
-            <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                className="w-24 h-24 bg-green-500 rounded-full flex items-center justify-center mb-6 shadow-lg shadow-green-500/30"
-            >
-                <Check size={48} className="text-white" />
-            </motion.div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">Welcome to VIP!</h1>
-            <p className="text-gray-500 dark:text-gray-400 max-w-md">Your VIP badge is now active. You will be redirected to your profile in a few seconds.</p>
         </div>
     );
 
