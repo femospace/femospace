@@ -4,6 +4,7 @@ import { UsersService } from './users.service';
 import { User, UserSchema } from './schemas/user.schema';
 import { VipPurchase, VipPurchaseSchema } from './schemas/vip-purchase.schema';
 import { CreatorApplication, CreatorApplicationSchema } from './schemas/creator-application.schema';
+import { Notification, NotificationSchema } from '../notifications/schemas/notification.schema';
 
 import { LegalModule } from '../legal/legal.module';
 
@@ -21,6 +22,7 @@ import { CreatorService } from './creator.service';
       { name: User.name, schema: UserSchema },
       { name: VipPurchase.name, schema: VipPurchaseSchema },
       { name: CreatorApplication.name, schema: CreatorApplicationSchema },
+      { name: Notification.name, schema: NotificationSchema },
     ]),
     LegalModule,
   ],
