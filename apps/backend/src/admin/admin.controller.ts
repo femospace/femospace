@@ -188,15 +188,15 @@ export class AdminController {
     for (const item of changed) {
       const oldValue = printable(read(before, item.path));
       const newValue = printable(read(after, item.path));
-      const statement = 'FemoSpace Team විසින් ඔබගේ ' + item.label + ' වෙනස් කරන ලදී.\n\n' +
+      const statement = 'The FemoSpace Team updated your ' + item.label + '.\n\n'+
         'වෙනස පිළිබඳ සම්පූර්ණ විස්තරය:\n' + item.label + '\nපෙර අගය: ' + oldValue +
         '\nනව අගය: ' + newValue + '\n\nඔබගේ වර්තමාන FemoSpace ගිණුම් විස්තර:\n' +
-        currentDetails + '\n\nගැටලුවක් හෝ ප්‍රශ්නයක් ඇත්නම් FemoSpace සහය ලබාගන්න.';
+        currentDetails + '\n\nIf you have any questions or notice a problem, please contact FemoSpace Support.';
       try {
         await this.notifications.create({
           userId, type: 'admin_account_update', category: 'system',
           title: item.label + ' updated by FemoSpace Team',
-          message: 'FemoSpace Team විසින් ඔබගේ ' + item.label + ' වෙනස් කරන ලදී. සම්පූර්ණ statement එක බැලීමට මෙය click කරන්න.',
+          message: 'The FemoSpace Team updated your ' + item.label + '. Select View details to read the complete update statement.',
           details: statement, priority: 'high', deliveryChannels: ['in-app'], isRead: false,
         });
         created++;
