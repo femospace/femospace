@@ -1,12 +1,12 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
-import { Observable, tap } from 'rxjs';
+import { tap } from 'rxjs';
 import { AuditService } from './audit.service';
 
 @Injectable()
 export class AdminActivityInterceptor implements NestInterceptor {
   constructor(private readonly audit: AuditService) {}
 
-  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+  intercept(context: ExecutionContext, next: CallHandler): any {
     const http = context.switchToHttp();
     const req = http.getRequest<any>();
     const res = http.getResponse<any>();
@@ -40,8 +40,8 @@ export class AdminActivityInterceptor implements NestInterceptor {
     const action = method === 'GET' ? (metadata.searchPerformed ? 'ADMIN_SEARCH' : 'ADMIN_VIEW') :
       method === 'DELETE' ? 'ADMIN_DELETE' : method === 'POST' ? 'ADMIN_CREATE_OR_ACTION' : 'ADMIN_UPDATE_OR_ACTION';
 
-    return next.handle().pipe(
-      tap({
+    return (next.handle() as any).pipe(
+      (tap({
         next: () => {
           void this.audit.log({
             action,
@@ -62,7 +62,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
             userAgent: String(req.headers?.['user-agent'] || ''),
           }).catch(() => undefined);
         },
-      }),
-    );
+      }) as any),
+    ) as any;
   }
 }
