@@ -809,7 +809,7 @@ export class AdminController {
   @Roles('admin')
   async listAdminTaskActivity(@Req() req: any, @Query('q') q = '', @Query('category') category = '', @Query('limit') limit = '200') {
     if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Tasks are restricted to Super Admin and A+ Accountant');
-    const parsedLimit = Math.min(500, Math.max(1, Number.parseInt(limit, 10) || 200));
+    const parsedLimit = Math.min(5000, Math.max(1, Number.parseInt(limit, 10) || 200));
     const items = await this.audit.findAdminActivities({ limit: parsedLimit });
     const userIds = [...new Set(items.map((item: any) => String(item.metadata?.targetRecordId || '')).filter((id: string) => Types.ObjectId.isValid(id)))];
     const staffIds = [...new Set(items.map((item: any) => String(item.metadata?.actorAdminId || '')).filter((id: string) => Types.ObjectId.isValid(id)))];
@@ -859,7 +859,7 @@ export class AdminController {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid employee ID');
     const employee: any = await this.staff.findById(id).select('-passwordHash').lean().exec();
     if (!employee) throw new NotFoundException('Employee not found');
-    const activity = await this.audit.findAdminActivities({ actorAdminId: id, limit: 500 });
+    const activity = await this.audit.findAdminActivities({ actorAdminId: id, limit: 5000 });
     const counts = await this.audit.countAdminActivitiesByEmployee();
     const count: any = counts.find((entry: any) => String(entry._id) === id) || {};
     return { source: 'mongodb', employee, taskCounts: { total: count.total || 0, currentMonth: count.currentMonth || 0, previousMonth: count.previousMonth || 0 }, activity };
