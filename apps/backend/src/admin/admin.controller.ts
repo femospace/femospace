@@ -91,6 +91,58 @@ export class AdminController {
     return { sent: true, id: result.id || null, to };
   }
 
+
+  private async sendAccountChangeEmails(recipients: string[], subject: string, details: string, user: any) {
+    const apiKey = this.config.get<string>('RESEND_API_KEY');
+    const from = this.config.get<string>('RESEND_FROM_EMAIL');
+    const uniqueRecipients = [...new Set(recipients.map((value) => String(value || '').trim().toLowerCase()).filter((value) => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value)))];
+    if (!uniqueRecipients.length) return { sent: 0, failed: 0, reason: 'No valid recipient email' };
+    if (!apiKey || !from) return { sent: 0, failed: uniqueRecipients.length, reason: 'Resend is not configured' };
+    const escape = (value: string) => String(value ?? 'Not available').replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || char));
+    const name = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'FemoSpace member';
+    const rows = details.split('\\n').filter(Boolean).map((line) => '<tr><td style="padding:12px;border-bottom:1px solid #e8edf4;color:#526071">' + escape(line) + '</td></tr>').join('');
+    const html = '<div style="margin:0;padding:30px 12px;background:#eef2f8;font-family:Arial,Helvetica,sans-serif;color:#172033"><div style="max-width:640px;margin:auto;background:#fff;border:1px solid #e3e9f2;border-radius:20px;overflow:hidden"><div style="padding:34px;background:linear-gradient(135deg,#142653,#315da8);color:#fff"><div style="font-size:12px;letter-spacing:3px;color:#d6e2ff">FEMOSPACE ACCOUNT SECURITY</div><h1 style="font-size:28px;margin:16px 0 8px">Your account details were updated</h1><p style="margin:0;color:#e5edff;line-height:1.6">An authorized FemoSpace Team administrator updated information on your account.</p></div><div style="padding:30px"><p style="font-size:16px">Hello <strong>' + escape(name) + '</strong>,</p><p style="line-height:1.7;color:#526071">The following changes were made to your FemoSpace account:</p><table style="width:100%;border-collapse:collapse;background:#f7f9fd;border:1px solid #e7edf5">' + rows + '</table><div style="margin-top:22px;padding:18px;border-radius:14px;background:#fff7e8;color:#79551c;line-height:1.7"><strong>Didn't expect this change?</strong><br>If you have any questions or believe this change was not authorized, please contact FemoSpace Support immediately.</div><div style="margin-top:26px;padding-top:20px;border-top:1px solid #e8edf4;color:#687386;line-height:1.8"><strong style="color:#172033">The FemoSpace Team</strong><br>FemoSpace — a platform by SS Corporate Inc.<br><a href="https://femospace.space/" style="color:#2460b7">femospace.space</a></div></div></div></div>';
+    let sent = 0, failed = 0;
+    for (const to of uniqueRecipients) {
+      try {
+        const response = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, text: 'Hello ' + name + ',\\n\\nFemoSpace Team updated your account details:\\n' + details + '\\n\\nIf you have any questions, please contact FemoSpace Support.\\n\\nThe FemoSpace Team\\nhttps://femospace.space/', html }) });
+        if (response.ok) sent++; else failed++;
+      } catch (_) { failed++; }
+    }
+    return { sent, failed };
+  }
+
+  private async notifyManagedUserOfChanges(userId: string, before: any, after: any, fields: string[]) {
+    const labels: Record<string, string> = {
+      email: 'Email address', femoMail: 'Femo Mail', femoId: 'Femo ID',
+      'phone.countryCode': 'Phone country code', 'phone.number': 'Phone number',
+      'profile.firstName': 'First name', 'profile.lastName': 'Last name',
+    };
+    const read = (source: any, path: string) => path.split('.').reduce((value, key) => value?.[key], source);
+    const tracked = ['email', 'femoMail', 'femoId', 'phone.countryCode', 'phone.number', 'profile.firstName', 'profile.lastName'];
+    const changes = tracked.filter((path) => {
+      const left = String(read(before, path) ?? '');
+      const right = String(read(after, path) ?? '');
+      return left !== right;
+    });
+    if (!changes.length) return { changed: false, emailDelivery: { sent: 0, failed: 0 } };
+    const lines = changes.map((path) => labels[path] + ': "' + String(read(before, path) ?? 'Not set') + '" → "' + String(read(after, path) ?? 'Not set') + '"');
+    const fullStatement = 'FemoSpace Team updated your account information.\\n\\n' + lines.join('\\n') + '\\n\\nIf you have any questions or believe this change was not authorized, please contact FemoSpace Support.';
+    try {
+      await this.notifications.create({
+        userId, type: 'admin_account_update', category: 'system',
+        title: 'Your account details were updated',
+        message: 'FemoSpace Team changed: ' + changes.map((path) => labels[path]).join(', ') + '. Tap to view the full statement.',
+        details: fullStatement, priority: 'high', deliveryChannels: ['in-app'],
+      });
+    } catch (_) { /* Preserve the saved account update; email/audit delivery is reported separately. */ }
+    const oldEmail = String(before.email || '').trim().toLowerCase();
+    const newEmail = String(after.email || '').trim().toLowerCase();
+    const recipients = oldEmail !== newEmail ? [oldEmail, newEmail] : [newEmail || oldEmail];
+    const emailDelivery = await this.sendAccountChangeEmails(recipients, 'Important: Your FemoSpace account details changed', fullStatement, after);
+    return { changed: true, changedFields: changes, emailDelivery };
+  }
+
   private async nextServiceNumber(): Promise<string> {
     const counters = this.connection.collection('system_counters');
     const key = 'admin_service_number';
@@ -257,7 +309,7 @@ export class AdminController {
   @Roles('admin')
   async updateManagedUser(@Param('id') id: string, @Req() req: any, @Body() body: any) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
-    const current = await this.users.findById(id).select('_id email phone.countryCode phone.number').lean().exec();
+    const current = await this.users.findById(id).select('_id email femoId femoMail username profile.firstName profile.lastName phone.countryCode phone.number').lean().exec();
     if (!current) throw new NotFoundException('User not found');
 
     const update: Record<string, any> = {};
@@ -368,7 +420,8 @@ export class AdminController {
         metadata: { adminId, changedFields: Object.keys(update), changedAt: new Date().toISOString() },
         status: 'SUCCESS',
       });
-      return { source: 'mongodb', success: true, user: updated, changedFields: Object.keys(update) };
+      const changeNotice = await this.notifyManagedUserOfChanges(id, current, updated, Object.keys(update));
+      return { source: 'mongodb', success: true, user: updated, changedFields: Object.keys(update), changeNotice };
     } catch (error: any) {
       if (error?.code === 11000) throw new ConflictException('A unique account field is already used by another user');
       throw error;
@@ -434,7 +487,7 @@ export class AdminController {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
     const femoId = Number(body.femoId);
     if (!Number.isSafeInteger(femoId) || femoId < 1) throw new BadRequestException('Femo ID must be a positive whole number');
-    const current = await this.users.findById(id).select('_id femoId').lean().exec();
+    const current = await this.users.findById(id).select('_id femoId email femoMail username profile.firstName profile.lastName phone.countryCode phone.number').lean().exec();
     if (!current) throw new NotFoundException('User not found');
     const duplicate = await this.users.findOne({ femoId, _id: { $ne: id } }).select('_id').lean().exec();
     if (duplicate) throw new ConflictException('That Femo ID is already assigned to another user');
@@ -442,7 +495,8 @@ export class AdminController {
       .select('femoId username email').lean().exec();
     await this.audit.log({ userId: id, action: 'SUPER_ADMIN_FEMO_ID_CHANGED', category: 'USER_MANAGEMENT',
       metadata: { adminId: String(req.user?.userId || 'femospace-super-admin'), oldFemoId: current.femoId, newFemoId: femoId }, status: 'SUCCESS' });
-    return { source: 'mongodb', success: true, user: updated };
+    const changeNotice = await this.notifyManagedUserOfChanges(id, current, updated, ['femoId']);
+    return { source: 'mongodb', success: true, user: updated, changeNotice };
   }
 
   @Delete('users/:id')
