@@ -492,7 +492,7 @@ export class AdminController {
     const duplicate = await this.users.findOne({ femoId, _id: { $ne: id } }).select('_id').lean().exec();
     if (duplicate) throw new ConflictException('That Femo ID is already assigned to another user');
     const updated = await this.users.findByIdAndUpdate(id, { $set: { femoId } }, { new: true, runValidators: true })
-      .select('femoId username email').lean().exec();
+      .select('femoId username email femoMail profile.firstName profile.lastName phone.countryCode phone.number').lean().exec();
     await this.audit.log({ userId: id, action: 'SUPER_ADMIN_FEMO_ID_CHANGED', category: 'USER_MANAGEMENT',
       metadata: { adminId: String(req.user?.userId || 'femospace-super-admin'), oldFemoId: current.femoId, newFemoId: femoId }, status: 'SUCCESS' });
     const changeNotice = await this.notifyManagedUserOfChanges(id, current, updated, ['femoId']);
