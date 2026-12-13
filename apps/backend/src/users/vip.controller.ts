@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, UseGuards, Req, Param, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Get, Body, UseGuards, Req, Param, BadRequestException, Query } from '@nestjs/common';
 import { VipService } from './vip.service';
 import { BuyVipDto } from './dto/buy-vip.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -40,6 +40,13 @@ export class VipController {
             success: true,
             data: status,
         };
+    }
+
+    @Get('admin/reviews')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    async getAdminReviews(@Query('status') status = 'pending', @Query('q') q = '') {
+        return { success: true, data: await this.vipService.getAdminReviews(status, q), source: 'mongodb' };
     }
 
     @Get('admin/pending')
