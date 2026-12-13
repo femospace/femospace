@@ -7,14 +7,14 @@ import { useAuth } from '../contexts/AuthContext';
 import { API_BASE_URL } from '../config';
 
 type NotifCategory = 'all' | 'mentions' | 'follows' | 'monetization' | 'system';
-interface NotificationItem { _id: string; type: string; category: string; title: string; message: string; isRead: boolean; priority: string; createdAt: string; senderId?: string; entityType?: string; entityId?: string; }
+interface NotificationItem { _id: string; type: string; category: string; title: string; message: string; details?: string; isRead: boolean; priority: string; createdAt: string; senderId?: string; entityType?: string; entityId?: string; }
 
 export const Notifications = () => {
   const { t } = useTranslation();
   const { token } = useAuth();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<NotifCategory>('all');
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);\n  const [expandedNotification, setExpandedNotification] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const fetchNotifications = async (category: NotifCategory) => {
     setLoading(true);
@@ -35,7 +35,7 @@ export const Notifications = () => {
   };
   const openNotification = async (notif: NotificationItem) => {
     if (!notif.isRead) await markRead(notif._id);
-    if (notif.entityType === 'verification' || /verification|kyc|identity|document/i.test(`${notif.type} ${notif.title} ${notif.message}`)) {
+    if (notif.details || notif.type === 'admin_account_update') { setExpandedNotification((current) => current === notif._id ? null : notif._id); return; }\n    if (notif.entityType === 'verification' || /verification|kyc|identity|document/i.test(`${notif.type} ${notif.title} ${notif.message}`)) {
       navigate(notif.type.toLowerCase().includes('kyc') || /kyc|identity|document/i.test(`${notif.title} ${notif.message}`) ? '/monetization/kyc' : '/verification');
     }
   };
@@ -53,7 +53,7 @@ export const Notifications = () => {
     </div>
     <div className="flex-1">{loading?<div className="flex flex-col gap-4 p-4">{[1,2,3,4].map(i=><div key={i} className="h-24 animate-pulse rounded-2xl bg-gray-50 dark:bg-gray-800/50"/>)}</div>:<div className="flex flex-col"><AnimatePresence mode="popLayout">{notifications.length>0?notifications.map(notif=><motion.div key={notif._id} layout initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,scale:0.9}} className={`group relative flex cursor-pointer gap-4 border-b border-gray-50 p-4 transition-all hover:bg-gray-50/50 dark:border-gray-800/50 dark:hover:bg-gray-800/30 ${!notif.isRead?'bg-blue-50/30 dark:bg-blue-900/10':''}`} onClick={()=>void openNotification(notif)}>
       <div className="relative shrink-0"><div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${notif.category==='system'?'bg-orange-100 dark:bg-orange-900/20':notif.category==='monetization'?'bg-yellow-100 dark:bg-yellow-900/20':'bg-blue-100 dark:bg-blue-900/20'}`}>{getIcon(notif.category,notif.type)}</div>{!notif.isRead&&<div className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white bg-blue-600 dark:border-[#0f172a]"/>}</div>
-      <div className="flex flex-1 flex-col gap-1"><div className="flex items-start justify-between"><h3 className={`text-sm font-bold ${notif.isRead?'text-gray-700 dark:text-gray-300':'text-gray-900 dark:text-white'}`}>{notif.title}</h3><span className="text-[10px] font-medium text-gray-400">{new Date(notif.createdAt).toLocaleString()}</span></div><p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{notif.message}</p>{notif.entityType==='verification'&&<span className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-blue-600 dark:text-blue-400">Open verification <ArrowRight size={13}/></span>}</div>
+      <div className="flex flex-1 flex-col gap-1"><div className="flex items-start justify-between"><h3 className={`text-sm font-bold ${notif.isRead?'text-gray-700 dark:text-gray-300':'text-gray-900 dark:text-white'}`}>{notif.title}</h3><span className="text-[10px] font-medium text-gray-400">{new Date(notif.createdAt).toLocaleString()}</span></div><p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{notif.message}</p>{expandedNotification===notif._id&&notif.details&&<div className="mt-3 rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm leading-7 text-slate-700 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-slate-200"><p className="mb-2 font-bold text-blue-800 dark:text-blue-300">Full statement from FemoSpace Team</p><p className="whitespace-pre-line">{notif.details}</p><p className="mt-3 font-semibold">If you have any questions, please contact FemoSpace Support.</p></div>}{(notif.details||notif.type==='admin_account_update')&&<span className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-blue-600 dark:text-blue-400">{expandedNotification===notif._id?'Hide full statement':'Click to view full statement'} <ArrowRight size={13}/></span>}{notif.entityType==='verification'&&<span className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-blue-600 dark:text-blue-400">Open verification <ArrowRight size={13}/></span>}</div>
       <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100"><button onClick={e=>{e.stopPropagation();void deleteNotification(notif._id);}} className="rounded-xl p-2 text-gray-400 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20"><Trash2 size={18}/></button></div>
     </motion.div>):<div className="flex flex-col items-center justify-center px-8 py-20 text-center"><div className="mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-gray-50 text-gray-300 dark:bg-gray-800/50"><Bell size={40}/></div><h2 className="mb-2 text-xl font-bold dark:text-white">{t('notifications.noNotifs','No notifications yet')}</h2><p className="text-sm text-gray-500 dark:text-gray-400">{t('notifications.noNotifsSubtitle',"When people interact with your content or there are system updates, they'll show up here.")}</p></div>}</AnimatePresence></div>}</div>
   </div>;
