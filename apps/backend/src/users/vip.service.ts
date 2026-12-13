@@ -1,4 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import Stripe from 'stripe';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { User, UserDocument } from './schemas/user.schema';
@@ -10,6 +12,7 @@ export class VipService {
     constructor(
         @InjectModel(User.name) private userModel: Model<UserDocument>,
         @InjectModel(VipPurchase.name) private vipPurchaseModel: Model<VipPurchaseDocument>,
+        private readonly config: ConfigService,
     ) { }
 
     // VIP Pricing (in USD)
@@ -23,40 +26,79 @@ export class VipService {
 
     async buyVip(userId: string, buyVipDto: BuyVipDto): Promise<VipPurchaseDocument> {
         const user = await this.userModel.findById(userId);
-        if (!user) {
-            throw new NotFoundException('User not found');
-        }
-
+        if (!user) throw new NotFoundException('User not found');
         const { durationMonths, paymentMethod, transactionId } = buyVipDto;
-
-        // Get price
         const amount = this.VIP_PRICING[durationMonths as keyof typeof this.VIP_PRICING];
-        if (!amount) {
-            throw new BadRequestException('Invalid duration');
-        }
-
-        // Calculate expiration date
-        const expiresAt = new Date();
-        expiresAt.setMonth(expiresAt.getMonth() + durationMonths);
-
-        // Create purchase record
+        if (!amount) throw new BadRequestException('Invalid duration');
         const purchase = new this.vipPurchaseModel({
-            userId: new Types.ObjectId(userId),
-            amount,
-            paymentMethod,
-            transactionId: transactionId || `VIP-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-            durationMonths,
-            expiresAt,
-            status: 'completed', // In production, this would be 'pending' until payment confirmed
+            userId: new Types.ObjectId(userId), amount, paymentMethod,
+            transactionId: transactionId || undefined, durationMonths,
+            status: 'pending',
         });
-
         await purchase.save();
+        return purchase;
+    }
 
-        // Update user VIP status
-        user.isVip = true;
-        user.vipExpiresAt = expiresAt;
-        await user.save();
+    async createStripeCheckout(userId: string, durationMonths: number) {
+        const amount = this.VIP_PRICING[durationMonths as keyof typeof this.VIP_PRICING];
+        if (!amount) throw new BadRequestException('Invalid duration');
+        const user = await this.userModel.findById(userId);
+        if (!user) throw new NotFoundException('User not found');
+        const secret = this.config.get<string>('STRIPE_SECRET_KEY');
+        if (!secret) throw new BadRequestException('Stripe is not configured');
+        const stripe = new Stripe(secret, { apiVersion: '2025-02-24-preview' as any });
+        const purchase = await this.vipPurchaseModel.create({
+            userId: new Types.ObjectId(userId), amount, paymentMethod: 'stripe',
+            durationMonths, status: 'pending',
+        });
+        const frontend = this.config.get<string>('FRONTEND_URL') || 'https://femospace.space';
+        const session = await stripe.checkout.sessions.create({
+            mode: 'payment',
+            payment_method_types: ['card'],
+            line_items: [{ price_data: { currency: 'usd', unit_amount: Math.round(amount * 100),
+                product_data: { name: 'FemoSpace VIP Badge', description: durationMonths + ' months VIP access' } }, quantity: 1 }],
+            success_url: frontend + '/vip?payment=processing',
+            cancel_url: frontend + '/vip?payment=cancelled',
+            client_reference_id: String(purchase._id),
+            metadata: { vipPurchaseId: String(purchase._id), userId },
+        });
+        purchase.transactionId = session.id;
+        await purchase.save();
+        return { url: session.url, sessionId: session.id, purchaseId: purchase._id };
+    }
 
+    async completePurchase(purchaseId: string, providerReference: string) {
+        if (!Types.ObjectId.isValid(purchaseId)) throw new BadRequestException('Invalid VIP purchase');
+        const purchase = await this.vipPurchaseModel.findOneAndUpdate(
+            { _id: new Types.ObjectId(purchaseId), status: 'pending' },
+            { $set: { status: 'completed', transactionId: providerReference } },
+            { new: true },
+        );
+        if (!purchase) {
+            const existing = await this.vipPurchaseModel.findById(purchaseId);
+            if (existing?.status === 'completed') return existing;
+            throw new NotFoundException('Pending VIP purchase not found');
+        }
+        const expiresAt = new Date();
+        expiresAt.setMonth(expiresAt.getMonth() + purchase.durationMonths);
+        await this.userModel.findByIdAndUpdate(purchase.userId, { $set: { isVip: true, vipExpiresAt: expiresAt } });
+        purchase.expiresAt = expiresAt;
+        await purchase.save();
+        return purchase;
+    }
+
+    async getPendingPurchases() {
+        return this.vipPurchaseModel.find({ status: 'pending' }).populate('userId', 'femoId username femoMail email profile.firstName profile.lastName').sort({ createdAt: -1 }).exec();
+    }
+
+    async reviewPurchase(purchaseId: string, approve: boolean, adminId: string, reason?: string) {
+        if (!Types.ObjectId.isValid(purchaseId)) throw new BadRequestException('Invalid VIP purchase');
+        const purchase = await this.vipPurchaseModel.findOne({ _id: purchaseId, status: 'pending' });
+        if (!purchase) throw new NotFoundException('Pending VIP purchase not found');
+        if (approve) return this.completePurchase(purchaseId, 'ADMIN-APPROVED-' + adminId);
+        purchase.status = 'failed';
+        (purchase as any).reviewReason = reason || 'Payment proof rejected';
+        await purchase.save();
         return purchase;
     }
 
