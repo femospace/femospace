@@ -181,13 +181,21 @@ export class VipService {
         const reviewedAt = new Date();
         const reviewerName = [reviewer.firstName, reviewer.lastName].filter(Boolean).join(' ').trim() || 'FemoSpace Admin';
         const reviewerPosition = String(reviewer.jobTitle || '').trim() || String(reviewer.adminRole || 'ADMIN').replace(/_/g, ' ');
-        const update: any = approve
-            ? { status: 'completed', approvedAt: reviewedAt, reviewedById: adminId, reviewedByName: reviewerName, reviewedByPosition: reviewerPosition, reviewedByRole: reviewer.adminRole || 'ADMIN', reviewReason: '' }
-            : { status: 'failed', rejectedAt: reviewedAt, reviewedById: adminId, reviewedByName: reviewerName, reviewedByPosition: reviewerPosition, reviewedByRole: reviewer.adminRole || 'ADMIN', reviewReason: String(reason).trim() };
         const purchase: any = await this.vipPurchaseModel.findOneAndUpdate(
-            { _id: new Types.ObjectId(purchaseId), status: 'pending' }, approve ? { $set: update } : { $set: update, $unset: { introOfferKey: 1 } }, { new: true },
+            { _id: new Types.ObjectId(purchaseId), status: { $in: ['pending', 'completed', 'failed'] } },
+            { $set: {
+                status: approve ? 'completed' : 'failed',
+                approvedAt: approve ? reviewedAt : null,
+                rejectedAt: approve ? null : reviewedAt,
+                reviewedById: adminId,
+                reviewedByName: reviewerName,
+                reviewedByPosition: reviewerPosition,
+                reviewedByRole: reviewer.adminRole || 'ADMIN',
+                reviewReason: approve ? '' : String(reason).trim(),
+            }, ...(approve ? {} : { $unset: { introOfferKey: 1 } }) },
+            { new: true },
         ).populate('userId', 'femoId username femoMail email phone profile.firstName profile.lastName profile.avatarUrl').exec();
-        if (!purchase) throw new NotFoundException('Pending VIP payment was already reviewed or does not exist');
+        if (!purchase) throw new NotFoundException('VIP payment was not found or cannot be reviewed');
         const user: any = purchase.userId;
         if (!user) throw new NotFoundException('VIP purchase user not found');
 
@@ -200,6 +208,27 @@ export class VipService {
             }).exec();
             purchase.expiresAt = expiresAt;
             await purchase.save();
+        } else {
+            // Revoke VIP only when this was the user's last currently-valid approved purchase.
+            const otherActivePurchase: any = await this.vipPurchaseModel.findOne({
+                userId: user._id,
+                _id: { $ne: purchase._id },
+                status: 'completed',
+                expiresAt: { $gt: reviewedAt },
+            }).sort({ expiresAt: -1 }).select('expiresAt').lean().exec();
+            if (otherActivePurchase) {
+                await this.userModel.findByIdAndUpdate(user._id, {
+                    $set: { isVip: true, vipExpiresAt: otherActivePurchase.expiresAt },
+                    $addToSet: { roles: 'vip' },
+                }).exec();
+            } else {
+                await this.userModel.findByIdAndUpdate(user._id, {
+                    $set: { isVip: false, vipExpiresAt: null },
+                    $pull: { roles: 'vip' },
+                }).exec();
+            }
+            purchase.expiresAt = null as any;
+            await purchase.save();
         }
 
         const name = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'FemoSpace member';
@@ -208,7 +237,7 @@ export class VipService {
         const summary = [
             'VIP PAYMENT REVIEW ' + (approve ? 'APPROVED' : 'REJECTED'), '',
             'Hello ' + name + ',',
-            approve ? 'Your VIP payment has been approved by the FemoSpace Team. Your VIP membership is now active.' : 'Your VIP payment proof was rejected by the FemoSpace Team.',
+            approve ? 'Your VIP payment has been approved by the FemoSpace Team. Your VIP membership is now active.' : 'Your VIP payment has been rejected by the FemoSpace Team. VIP access from this payment has been deactivated unless another approved active VIP purchase remains.',
             '', 'PAYMENT DETAILS',
             'Amount: $' + Number(purchase.amount || 0).toFixed(2),
             'Plan: ' + Number(purchase.durationMonths || 1) + ' month' + (purchase.isIntroOffer ? ' (first-purchase offer)' : ''),
@@ -233,13 +262,13 @@ export class VipService {
             'Phone: ' + ([user.phone?.countryCode, user.phone?.number].filter(Boolean).join(' ') || 'Not set'), '',
             'If you have any questions or need help, please contact FemoSpace Support.',
             'The FemoSpace Team',
-        ].join('\n');
+        ].join('\\n');
         await this.notificationModel.create({
             userId: String(user._id),
             type: approve ? 'vip_payment_approved' : 'vip_payment_rejected',
             category: 'monetization',
             title: approve ? 'VIP Payment Approved' : 'VIP Payment Rejected',
-            message: approve ? 'Your VIP payment has been approved and your VIP membership is now active. Select View details for the full statement.' : 'Your VIP payment proof was rejected. Select View details for the full statement and reason.',
+            message: approve ? 'Your VIP payment has been approved and your VIP membership is now active. Select View details for the full statement.' : 'Your VIP payment was rejected. Select View details for the full statement and reason.',
             details: summary, entityType: 'vip_purchase', entityId: String(purchase._id),
             priority: 'high', deliveryChannels: ['in-app'], isRead: false,
         });
