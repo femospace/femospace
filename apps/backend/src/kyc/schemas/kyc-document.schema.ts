@@ -52,6 +52,13 @@ export class KYCDocument {
 
     @Prop()
     mimeType?: string;
+
+    // Confirms the encrypted MongoDB payload can be integrity-checked after decryption.
+    @Prop({ type: String, select: false })
+    contentHash?: string;
+
+    @Prop({ type: String, default: 'MONGODB_ENCRYPTED' })
+    storageProvider?: string;
 }
 
 export const KYCDocumentSchema = SchemaFactory.createForClass(KYCDocument);
