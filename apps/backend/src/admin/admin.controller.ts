@@ -92,7 +92,7 @@ export class AdminController {
   }
 
 
-  private async sendAccountChangeEmails(recipients: string[], subject: string, details: string, user: any) {
+  // Sends an account-change security notice to the user's current and previous email addresses.\n  private async sendAccountChangeEmails(recipients: string[], subject: string, details: string, user: any) {
     const apiKey = this.config.get<string>('RESEND_API_KEY');
     const from = this.config.get<string>('RESEND_FROM_EMAIL');
     const uniqueRecipients = [...new Set(recipients.map((value) => String(value || '').trim().toLowerCase()).filter((value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)))];
