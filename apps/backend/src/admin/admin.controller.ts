@@ -266,7 +266,7 @@ export class AdminController {
     };
 
     // Account identity and account-state fields. Immutable IDs and credentials are deliberately excluded.
-    for (const key of ['email', 'username', 'femoMail', 'status', 'isEmailVerified', 'isPhoneVerified',
+    for (const key of ['email', 'username', 'femoMail', 'isEmailVerified', 'isPhoneVerified',
       'isVip', 'vipExpiresAt', 'isCreatorCertified', 'isOnboardingCompleted', 'termsAccepted', 'privacyAccepted']) {
       copy(body, key, key);
     }
@@ -296,9 +296,6 @@ export class AdminController {
     }
     if (update.femoMail !== undefined && (typeof update.femoMail !== 'string' || !update.femoMail.trim())) {
       throw new BadRequestException('FemoMail cannot be empty');
-    }
-    if (update.status !== undefined && !['active', 'suspended', 'deleted'].includes(update.status)) {
-      throw new BadRequestException('Status must be active, suspended or deleted');
     }
     if (update['profile.gender'] !== undefined && !['Male', 'Female', 'Non-binary', 'Other', 'Prefer not to say'].includes(update['profile.gender'])) {
       throw new BadRequestException('Invalid profile gender');
