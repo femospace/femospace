@@ -21,6 +21,11 @@ export class VipStripeWebhookController {
     } catch {
       throw new BadRequestException('Invalid Stripe webhook signature');
     }
+    if (event.type === 'checkout.session.expired') {
+      const session = event.data.object as Stripe.Checkout.Session;
+      const purchaseId = session.metadata?.vipPurchaseId;
+      if (purchaseId) await this.vipService.releaseExpiredCheckout(purchaseId);
+    }
     if (event.type === 'checkout.session.completed') {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.payment_status === 'paid') {
