@@ -1,10 +1,10 @@
 import {
-  Body, Controller, Get, Post, Patch, Param, Query, Req, UnauthorizedException, UseGuards, ForbiddenException, NotFoundException, BadRequestException,
+  Body, Controller, Get, Post, Patch, Param, Query, Req, UnauthorizedException, UseGuards, ForbiddenException, NotFoundException, BadRequestException, ConflictException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Model, Connection } from 'mongoose';
+import { Model, Connection, Types } from 'mongoose';
 import { InjectConnection } from '@nestjs/mongoose';
 import { randomBytes } from 'crypto';
 import { AdminStaff, AdminStaffDocument } from './schemas/admin-staff.schema';
@@ -252,6 +252,108 @@ export class AdminController {
 
     return { source: 'mongodb', items: enrichedItems, total, page, limit, pages: Math.ceil(total / limit) };
   }
+  @Patch('users/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async updateManagedUser(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
+    const current = await this.users.findById(id).select('_id').lean().exec();
+    if (!current) throw new NotFoundException('User not found');
+
+    const update: Record<string, any> = {};
+    const copy = (source: any, key: string, target: string) => {
+      if (source && Object.prototype.hasOwnProperty.call(source, key)) update[target] = source[key];
+    };
+
+    // Account identity and account-state fields. Immutable IDs and credentials are deliberately excluded.
+    for (const key of ['email', 'username', 'femoMail', 'status', 'isEmailVerified', 'isPhoneVerified',
+      'isVip', 'vipExpiresAt', 'isCreatorCertified', 'isOnboardingCompleted', 'termsAccepted', 'privacyAccepted']) {
+      copy(body, key, key);
+    }
+    if (body.roles !== undefined) {
+      if (!Array.isArray(body.roles) || body.roles.some((role: any) => !['user', 'creator', 'vip', 'moderator'].includes(String(role)))) {
+        throw new BadRequestException('Roles may contain only user, creator, vip or moderator. Admin access cannot be granted here.');
+      }
+      update.roles = [...new Set(body.roles.map((role: string) => String(role)))];
+    }
+
+    const profileFields = ['firstName', 'lastName', 'avatarUrl', 'coverImage', 'bio', 'city', 'country',
+      'gender', 'birthday', 'skills', 'socials', 'fieldVisibility'];
+    for (const key of profileFields) copy(body.profile, key, 'profile.' + key);
+    const phoneFields = ['countryCode', 'number', 'verified'];
+    for (const key of phoneFields) copy(body.phone, key, 'phone.' + key);
+    const preferenceFields = ['languageCode', 'theme', 'emailNotifications', 'pushNotifications'];
+    for (const key of preferenceFields) copy(body.preferences, key, 'preferences.' + key);
+
+    if (!Object.keys(update).length) throw new BadRequestException('No supported user fields were supplied');
+    if (update.email !== undefined && (typeof update.email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(update.email.trim()))) {
+      throw new BadRequestException('Enter a valid email address');
+    }
+    if (update.username !== undefined) {
+      if (typeof update.username !== 'string') throw new BadRequestException('Username must be text');
+      update.username = update.username.trim().replace(/^@/, '').toLowerCase();
+      if (!/^[a-z0-9_]{3,30}$/.test(update.username)) throw new BadRequestException('Username must be 3–30 characters and use letters, numbers or underscores');
+    }
+    if (update.femoMail !== undefined && (typeof update.femoMail !== 'string' || !update.femoMail.trim())) {
+      throw new BadRequestException('FemoMail cannot be empty');
+    }
+    if (update.status !== undefined && !['active', 'suspended', 'deleted'].includes(update.status)) {
+      throw new BadRequestException('Status must be active, suspended or deleted');
+    }
+    if (update['profile.gender'] !== undefined && !['Male', 'Female', 'Non-binary', 'Other', 'Prefer not to say'].includes(update['profile.gender'])) {
+      throw new BadRequestException('Invalid profile gender');
+    }
+    if (update['preferences.theme'] !== undefined && !['light', 'dark', 'auto'].includes(update['preferences.theme'])) {
+      throw new BadRequestException('Theme must be light, dark or auto');
+    }
+    if (update['profile.birthday'] !== undefined) {
+      const birthday = new Date(update['profile.birthday']);
+      if (Number.isNaN(birthday.getTime())) throw new BadRequestException('Invalid birthday');
+      update['profile.birthday'] = birthday;
+    }
+    if (update.vipExpiresAt) {
+      const expiry = new Date(update.vipExpiresAt);
+      if (Number.isNaN(expiry.getTime())) throw new BadRequestException('Invalid VIP expiry date');
+      update.vipExpiresAt = expiry;
+    }
+    if (update['profile.skills'] !== undefined && (!Array.isArray(update['profile.skills']) || update['profile.skills'].some((v: any) => typeof v !== 'string'))) {
+      throw new BadRequestException('Skills must be a list of text values');
+    }
+    for (const key of ['profile.socials', 'profile.fieldVisibility']) {
+      if (update[key] !== undefined && (!update[key] || typeof update[key] !== 'object' || Array.isArray(update[key]))) {
+        throw new BadRequestException(key + ' must be an object');
+      }
+    }
+
+    const uniquenessChecks: Record<string, any>[] = [];
+    for (const key of ['email', 'username', 'femoMail']) {
+      if (typeof update[key] === 'string') uniquenessChecks.push({ [key]: update[key].trim() });
+    }
+    if (uniquenessChecks.length) {
+      const duplicate = await this.users.findOne({ _id: { $ne: id }, $or: uniquenessChecks }).select('_id').lean().exec();
+      if (duplicate) throw new ConflictException('Email, username or FemoMail is already used by another account');
+    }
+
+    try {
+      const updated = await this.users.findByIdAndUpdate(id, { $set: update }, { new: true, runValidators: true })
+        .select('-passwordHash -security -passwordResetCodeHash -passwordResetExpiresAt -passwordResetVerifiedAt')
+        .lean().exec();
+      if (!updated) throw new NotFoundException('User not found');
+      const adminId = String(req.user?.adminId || req.user?.sub || req.user?.userId || 'admin');
+      await this.audit.log({
+        userId: id,
+        action: 'ADMIN_USER_PROFILE_UPDATED',
+        category: 'USER_MANAGEMENT',
+        metadata: { adminId, changedFields: Object.keys(update), changedAt: new Date().toISOString() },
+        status: 'SUCCESS',
+      });
+      return { source: 'mongodb', success: true, user: updated, changedFields: Object.keys(update) };
+    } catch (error: any) {
+      if (error?.code === 11000) throw new ConflictException('A unique account field is already used by another user');
+      throw error;
+    }
+  }
+
   @Get('personnel/next-credentials')
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async nextPersonnelCredentials() {
