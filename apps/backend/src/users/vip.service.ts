@@ -27,12 +27,12 @@ export class VipService {
     async buyVip(userId: string, buyVipDto: BuyVipDto): Promise<VipPurchaseDocument> {
         const user = await this.userModel.findById(userId);
         if (!user) throw new NotFoundException('User not found');
-        const { durationMonths, paymentMethod, transactionId } = buyVipDto;
+        const { durationMonths, paymentMethod, transactionId, proofUrl } = buyVipDto;
         const amount = this.VIP_PRICING[durationMonths as keyof typeof this.VIP_PRICING];
         if (!amount) throw new BadRequestException('Invalid duration');
         const purchase = new this.vipPurchaseModel({
             userId: new Types.ObjectId(userId), amount, paymentMethod,
-            transactionId: transactionId || undefined, durationMonths,
+            transactionId: transactionId || undefined, proofUrl: proofUrl || undefined, durationMonths,
             status: 'pending',
         });
         await purchase.save();
