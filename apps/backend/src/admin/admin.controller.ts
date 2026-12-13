@@ -307,9 +307,12 @@ export class AdminController {
       throw new BadRequestException('Theme must be light, dark or auto');
     }
     if (update['profile.birthday'] !== undefined) {
-      const birthday = new Date(update['profile.birthday']);
-      if (Number.isNaN(birthday.getTime())) throw new BadRequestException('Invalid birthday');
-      update['profile.birthday'] = birthday;
+      if (update['profile.birthday'] === null || update['profile.birthday'] === '') delete update['profile.birthday'];
+      else {
+        const birthday = new Date(update['profile.birthday']);
+        if (Number.isNaN(birthday.getTime())) throw new BadRequestException('Invalid birthday');
+        update['profile.birthday'] = birthday;
+      }
     }
     if (update.vipExpiresAt) {
       const expiry = new Date(update.vipExpiresAt);
