@@ -31,6 +31,15 @@ export class VipPurchase {
 
     @Prop()
     reviewReason?: string;
+
+    @Prop()
+    approvedAt?: Date;
+
+    @Prop()
+    rejectedAt?: Date;
+
+    @Prop()
+    reviewedById?: string;
 }
 
 export const VipPurchaseSchema = SchemaFactory.createForClass(VipPurchase);
