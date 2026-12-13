@@ -11,7 +11,7 @@ export class VipPurchase {
     @Prop({ required: true })
     amount: number;
 
-    @Prop({ required: true, enum: ['card', 'paypal', 'crypto', 'wallet'] })
+    @Prop({ required: true, enum: ['card', 'paypal', 'crypto', 'wallet', 'stripe', 'binance', 'skrill', 'bank-transfer'] })
     paymentMethod: string;
 
     @Prop({ required: true, enum: ['pending', 'completed', 'failed', 'refunded'], default: 'pending' })
@@ -25,6 +25,12 @@ export class VipPurchase {
 
     @Prop()
     expiresAt: Date;
+
+    @Prop()
+    proofUrl?: string;
+
+    @Prop()
+    reviewReason?: string;
 }
 
 export const VipPurchaseSchema = SchemaFactory.createForClass(VipPurchase);
