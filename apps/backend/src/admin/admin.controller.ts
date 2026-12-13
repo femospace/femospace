@@ -802,9 +802,7 @@ export class AdminController {
     return ['SUPER_ADMIN', 'A_PLUS_ACCOUNTANT'].includes(String(req.user?.adminRole || ''));
   }
 
-  private isTaskApprover(req: any): boolean {
-    return this.canAccessTaskManagement(req);
-  }
+  private isTaskApprover(req: any): boolean { return String(req.user?.adminRole || '') === 'SUPER_ADMIN'; }
 
   @Get('tasks/activity')
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -860,7 +858,8 @@ export class AdminController {
   async listTasks(@Req() req: any) {
     const id = String(req.user?.adminId || req.user?.sub || '');
     const role = String(req.user?.adminRole || '');
-    if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Tasks are restricted to Super Admin and A+ Accountant');\n    const isAPlus = true;
+    if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Tasks are restricted to Super Admin and A+ Accountant');
+    const isAPlus = true;
     const filter = isAPlus ? {} : { $or: [{ $and: [{ status: 'OPEN' }, { assignToGroup: { $ne: 'A_PLUS' } }] }, { assigneeId: id }] };
     const items = await this.tasks.find(filter).sort({ createdAt: -1 }).lean().exec();
     return { source: 'mongodb', items, total: items.length };
