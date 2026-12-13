@@ -8,8 +8,8 @@ export class BuyVipDto {
     @IsNotEmpty()
     @IsNumber()
     @Min(1)
-    @Max(12)
-    durationMonths: number; // 1, 3, 6, or 12 months
+    @Max(1)
+    durationMonths: number; // Monthly subscription only
 
     @IsOptional()
     @IsString()
