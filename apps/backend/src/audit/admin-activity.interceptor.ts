@@ -32,7 +32,8 @@ export class AdminActivityInterceptor implements NestInterceptor {
       searchPerformed: queryKeys.some((key) => ['q', 'search', 'query', 'term'].includes(key.toLowerCase())),
       searchTermLength: String(req.query?.q || req.query?.search || req.query?.query || '').length || 0,
       submittedFieldNames: bodyKeys,
-      targetRecordId: String(params.id || params.userId || params.staffId || ''),\n      taskSource: method === 'PATCH' && /\\/claim$/.test(path) ? 'SELF_SELECTED' : (req.body?.taskSource === 'EMERGENCY' || req.query?.emergency === 'true' ? 'EMERGENCY' : 'AUTO_TRACKED'),
+      targetRecordId: String(params.id || params.userId || params.staffId || ''),
+      taskSource: method === 'PATCH' && /\\/claim$/.test(path) ? 'SELF_SELECTED' : (req.body?.taskSource === 'EMERGENCY' || req.query?.emergency === 'true' ? 'EMERGENCY' : 'AUTO_TRACKED'),
       startedAt: startedAt.toISOString(),
     };
     const action = method === 'GET' ? (metadata.searchPerformed ? 'ADMIN_SEARCH' : 'ADMIN_VIEW') :
