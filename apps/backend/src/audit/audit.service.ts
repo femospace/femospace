@@ -31,7 +31,7 @@ export class AuditService {
             if (filters.from) query.createdAt.$gte = filters.from;
             if (filters.to) query.createdAt.$lte = filters.to;
         }
-        return this.auditLogModel.find(query).sort({ createdAt: -1 }).limit(Math.min(500, Math.max(1, filters.limit || 200))).lean().exec();
+        return this.auditLogModel.find(query).sort({ createdAt: -1 }).limit(Math.min(5000, Math.max(1, filters.limit || 200))).lean().exec();
     }
 
     async countAdminActivitiesByEmployee() {
