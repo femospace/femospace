@@ -9,6 +9,7 @@ import { LegalModule } from '../legal/legal.module';
 
 import { UsersController } from './users.controller';
 import { VipController } from './vip.controller';
+import { VipStripeWebhookController } from './vip-stripe-webhook.controller';
 import { CreatorController } from './creator.controller';
 
 import { VipService } from './vip.service';
@@ -23,7 +24,7 @@ import { CreatorService } from './creator.service';
     ]),
     LegalModule,
   ],
-  controllers: [UsersController, VipController, CreatorController],
+  controllers: [UsersController, VipController, VipStripeWebhookController, CreatorController],
   providers: [UsersService, VipService, CreatorService],
   exports: [UsersService, VipService, CreatorService],
 })
