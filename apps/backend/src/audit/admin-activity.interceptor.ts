@@ -31,6 +31,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
       queryKeys,
       searchPerformed: queryKeys.some((key) => ['q', 'search', 'query', 'term'].includes(key.toLowerCase())),
       searchTermLength: String(req.query?.q || req.query?.search || req.query?.query || '').length || 0,
+      searchTerm: String(req.query?.q || req.query?.search || req.query?.query || '').slice(0, 180),
       submittedFieldNames: bodyKeys,
       targetRecordId: String(params.id || params.userId || params.staffId || ''),
       taskSource: method === 'PATCH' && /\\/claim$/.test(path) ? 'SELF_SELECTED' : (req.body?.taskSource === 'EMERGENCY' || req.query?.emergency === 'true' ? 'EMERGENCY' : 'AUTO_TRACKED'),
