@@ -856,12 +856,8 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
   async listTasks(@Req() req: any) {
-    const id = String(req.user?.adminId || req.user?.sub || '');
-    const role = String(req.user?.adminRole || '');
     if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Tasks are restricted to Super Admin and A+ Accountant');
-    const isAPlus = true;
-    const filter = isAPlus ? {} : { $or: [{ $and: [{ status: 'OPEN' }, { assignToGroup: { $ne: 'A_PLUS' } }] }, { assigneeId: id }] };
-    const items = await this.tasks.find(filter).sort({ createdAt: -1 }).lean().exec();
+    const items = await this.tasks.find({}).sort({ createdAt: -1 }).lean().exec();
     return { source: 'mongodb', items, total: items.length };
   }
 
@@ -882,6 +878,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
   async claimTask(@Param('id') id: string, @Req() req: any) {
+    if (this.canAccessTaskManagement(req)) throw new ForbiddenException('Task inspection accounts cannot claim staff tasks');
     const staffId = String(req.user?.adminId || req.user?.sub || '');
     const name = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Staff';
     const role = String(req.user?.adminRole || '');
@@ -897,6 +894,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
   async submitTask(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (this.canAccessTaskManagement(req)) throw new ForbiddenException('Task inspection accounts cannot submit staff tasks');
     const staffId = String(req.user?.adminId || req.user?.sub || '');
     if (typeof body.submission !== 'string' || !body.submission.trim()) throw new BadRequestException('Please add your task result before submitting');
     const item = await this.tasks.findOneAndUpdate({ _id: id, assigneeId: staffId, status: 'IN_PROGRESS' }, { $set: { status: 'SUBMITTED', submission: body.submission.trim(), submittedAt: new Date() } }, { new: true }).lean().exec();
