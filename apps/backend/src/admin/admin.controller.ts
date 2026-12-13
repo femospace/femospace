@@ -870,7 +870,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
   async createTask(@Req() req: any, @Body() body: any) {
-    if (!this.isTaskApprover(req)) throw new ForbiddenException('Only Super Admin and A+ staff can create tasks');
+    if (req.user?.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Only Super Admin can create staff tasks');
     if (!body.title?.trim() || !body.description?.trim()) throw new BadRequestException('Task title and description are required');
     const id = String(req.user?.adminId || req.user?.sub || '');
     const name = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Admin';
@@ -909,7 +909,7 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
   async reviewTask(@Param('id') id: string, @Req() req: any, @Body() body: any) {
-    if (!this.isTaskApprover(req)) throw new ForbiddenException('Only Super Admin and A+ staff can approve or reject tasks');
+    if (!this.isTaskApprover(req)) throw new ForbiddenException('Only Super Admin can approve or reject staff tasks');
     if (!['APPROVED','REJECTED'].includes(body.decision)) throw new BadRequestException('Decision must be APPROVED or REJECTED');
     const existing = await this.tasks.findOne({ _id: id, status: 'SUBMITTED' }).select('approvalMode').lean().exec();
     if (!existing) throw new BadRequestException('Only submitted tasks can be reviewed');
@@ -923,6 +923,29 @@ export class AdminController {
     const item = await this.tasks.findOneAndUpdate(reviewFilter, { $set: { status: body.decision, reviewNote: String(body.reviewNote || '').trim(), reviewedById: reviewerId, reviewedByName: reviewerName, reviewedAt: new Date() } }, { new: true }).lean().exec();
     if (!item) throw new BadRequestException('Only submitted tasks can be reviewed');
     return item;
+  }
+
+
+  @Delete('tasks/:id')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async deleteStaffTask(@Param('id') id: string, @Req() req: any) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid task ID');
+    const deleted = await this.tasks.findByIdAndDelete(id).lean().exec();
+    if (!deleted) throw new NotFoundException('Task not found');
+    await this.audit.log({
+      action: 'ADMIN_STAFF_TASK_DELETED',
+      category: 'ADMIN_ACTIVITY',
+      metadata: {
+        actorAdminId: String(req.user?.adminId || req.user?.sub || ''),
+        actorName: [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Super Admin',
+        actorRole: 'SUPER_ADMIN',
+        taskId: id,
+        taskTitle: deleted.title,
+        taskStatus: deleted.status,
+      },
+      status: 'SUCCESS',
+    });
+    return { success: true, deletedTaskId: id };
   }
 
 }
