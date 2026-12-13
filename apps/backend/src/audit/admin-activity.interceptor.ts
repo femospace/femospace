@@ -10,12 +10,10 @@ export class AdminActivityInterceptor implements NestInterceptor {
     const req = http.getRequest<any>();
     const res = http.getResponse<any>();
     const path = String(req.originalUrl || req.url || '').split('?')[0];
-    if (!path.startsWith('/admin/') || path === '/admin/auth/login' || path.startsWith('/admin/tasks/activity')) {
-      return next.handle();
-    }
+    const actor = req.user || {};
+    if (!actor.adminRole || path.startsWith('/admin/tasks/activity')) return next.handle();
 
     const method = String(req.method || 'GET').toUpperCase();
-    const actor = req.user || {};
     const startedAt = new Date();
     const queryKeys = Object.keys(req.query || {});
     const bodyKeys = Object.keys(req.body || {}).filter((key) => !/password|secret|token|code|otp|authorization/i.test(key));
