@@ -24,7 +24,7 @@ async function bootstrap() {
   }));
 
   const expressInstance = app.getHttpAdapter().getInstance();
-  expressInstance.use(express.json({ limit: '2mb' }));
+  expressInstance.use(express.json({ limit: '2mb', verify: (req: any, _res: any, buffer: Buffer) => { req.rawBody = Buffer.from(buffer); } }));
   expressInstance.use(express.urlencoded({ extended: true, limit: '2mb' }));
   expressInstance.use(cookieParser());
   expressInstance.use(helmet({ crossOriginResourcePolicy: false }));
