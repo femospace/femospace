@@ -1,5 +1,4 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
-import { tap } from 'rxjs';
 import { AuditService } from './audit.service';
 
 @Injectable()
@@ -34,35 +33,22 @@ export class AdminActivityInterceptor implements NestInterceptor {
       searchTerm: String(req.query?.q || req.query?.search || req.query?.query || '').slice(0, 180),
       submittedFieldNames: bodyKeys,
       targetRecordId: String(params.id || params.userId || params.staffId || ''),
-      taskSource: method === 'PATCH' && /\\/claim$/.test(path) ? 'SELF_SELECTED' : (req.body?.taskSource === 'EMERGENCY' || req.query?.emergency === 'true' ? 'EMERGENCY' : 'AUTO_TRACKED'),
+      taskSource: method === 'PATCH' && path.endsWith('/claim') ? 'SELF_SELECTED' : (req.body?.taskSource === 'EMERGENCY' || req.query?.emergency === 'true' ? 'EMERGENCY' : 'AUTO_TRACKED'),
       startedAt: startedAt.toISOString(),
     };
     const action = method === 'GET' ? (metadata.searchPerformed ? 'ADMIN_SEARCH' : 'ADMIN_VIEW') :
       method === 'DELETE' ? 'ADMIN_DELETE' : method === 'POST' ? 'ADMIN_CREATE_OR_ACTION' : 'ADMIN_UPDATE_OR_ACTION';
 
-    return (next.handle() as any).pipe(
-      (tap({
-        next: () => {
-          void this.audit.log({
-            action,
-            category: 'ADMIN_ACTIVITY',
-            metadata: { ...metadata, completedAt: new Date().toISOString(), httpStatus: Number(res.statusCode || 200) },
-            status: Number(res.statusCode || 200) >= 400 ? 'FAILURE' : 'SUCCESS',
-            ipAddress: String(req.ip || ''),
-            userAgent: String(req.headers?.['user-agent'] || ''),
-          }).catch(() => undefined);
-        },
-        error: (error) => {
-          void this.audit.log({
-            action,
-            category: 'ADMIN_ACTIVITY',
-            metadata: { ...metadata, completedAt: new Date().toISOString(), httpStatus: Number(error?.status || 500), error: String(error?.message || 'Request failed').slice(0, 240) },
-            status: 'FAILURE',
-            ipAddress: String(req.ip || ''),
-            userAgent: String(req.headers?.['user-agent'] || ''),
-          }).catch(() => undefined);
-        },
-      }) as any),
-    ) as any;
+    res.once('finish', () => {
+      void this.audit.log({
+        action,
+        category: 'ADMIN_ACTIVITY',
+        metadata: { ...metadata, completedAt: new Date().toISOString(), httpStatus: Number(res.statusCode || 200) },
+        status: Number(res.statusCode || 200) >= 400 ? 'FAILURE' : 'SUCCESS',
+        ipAddress: String(req.ip || ''),
+        userAgent: String(req.headers?.['user-agent'] || ''),
+      }).catch(() => undefined);
+    });
+    return next.handle();
   }
 }
