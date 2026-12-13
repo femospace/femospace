@@ -85,6 +85,14 @@ export class KycService {
         if (file.size > 10 * 1024 * 1024) throw new BadRequestException('KYC files must be 10 MB or smaller');
         const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
         if (!allowed.includes(file.mimetype)) throw new BadRequestException('Only JPG, PNG, WebP and PDF files are accepted');
+        // Every KYC capture (identity document or selfie) requires a live admin-issued request.
+        // This is enforced server-side so a client cannot bypass the camera-page gate.
+        const activeKycRequest = await this.verificationRequests.findOne({
+            userId, verificationType: 'KYC', status: 'PENDING',
+        }).select('_id requestedDocuments').lean().exec();
+        if (!activeKycRequest) {
+            throw new ForbiddenException('There is no active KYC request from FemoSpace Admin for this account.');
+        }
         if (ADDITIONAL_TYPES.includes(type)) {
             const requested = await this.verificationRequests.findOne({
                 userId, verificationType: 'KYC', status: 'PENDING', requestedDocuments: type,
