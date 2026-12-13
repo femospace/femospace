@@ -2,7 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableE
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { Model, Types } from 'mongoose';
-import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { KYCProfile, KYCProfileDocument, KYCStatus, KYCLevel } from './schemas/kyc-profile.schema';
 import { KYCDocument, KYCDocumentDocument, KYCDocumentType, KYCDocumentStatus } from './schemas/kyc-document.schema';
 import { Notification } from '../notifications/schemas/notification.schema';
@@ -91,11 +91,14 @@ export class KycService {
             }).lean().exec();
             if (!requested) throw new ForbiddenException('This additional document was not requested by an administrator');
         }
+        const contentHash = createHash('sha256').update(file.buffer).digest('hex');
         const encrypted = this.encrypt(file.buffer);
         const document = await this.documentModel.create({
             userId,
             type,
             fileDataEncrypted: encrypted,
+            contentHash,
+            storageProvider: 'MONGODB_ENCRYPTED',
             originalName: String(file.originalname || 'document').replace(/[\\/\\r\\n]/g, '_').slice(0, 120),
             mimeType: file.mimetype,
             status: KYCDocumentStatus.PENDING,
@@ -125,7 +128,11 @@ export class KycService {
             throw new NotFoundException('This legacy KYC file is not stored in MongoDB. Please ask the user to upload it again.');
         }
         const encrypted = Buffer.from(document.fileDataEncrypted.buffer || document.fileDataEncrypted);
-        return { buffer: this.decrypt(encrypted), mimeType: document.mimeType || 'application/octet-stream', fileName: document.originalName || 'kyc-document' };
+        const buffer = this.decrypt(encrypted);
+        if (document.contentHash && createHash('sha256').update(buffer).digest('hex') !== document.contentHash) {
+            throw new ServiceUnavailableException('Stored KYC document integrity check failed');
+        }
+        return { buffer, mimeType: document.mimeType || 'application/octet-stream', fileName: document.originalName || 'kyc-document' };
     }
 
     async adminReview(userId: string, adminId: string, status: KYCStatus, reason?: string) {
