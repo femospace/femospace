@@ -47,6 +47,16 @@ export class VipPurchase {
 
     @Prop()
     reviewedById?: string;
+
+    // Immutable reviewer snapshot so historical decisions retain the admin identity and title.
+    @Prop()
+    reviewedByName?: string;
+
+    @Prop()
+    reviewedByPosition?: string;
+
+    @Prop()
+    reviewedByRole?: string;
 }
 
 export const VipPurchaseSchema = SchemaFactory.createForClass(VipPurchase);
