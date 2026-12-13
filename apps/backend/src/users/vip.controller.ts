@@ -11,8 +11,8 @@ export class VipController {
     constructor(private readonly vipService: VipService) { }
 
     @Get('pricing')
-    async getPricing() {
-        const pricing = await this.vipService.getVipPricing();
+    async getPricing(@Req() req: any) {
+        const pricing = await this.vipService.getVipPricing(req.user.userId);
         return {
             success: true,
             data: pricing,
