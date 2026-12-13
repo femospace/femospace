@@ -128,7 +128,15 @@ export class AdminController {
     });
     if (!changes.length) return { changed: false, emailDelivery: { sent: 0, failed: 0 } };
     const lines = changes.map((path) => labels[path] + ': "' + String(read(before, path) ?? 'Not set') + '" → "' + String(read(after, path) ?? 'Not set') + '"');
-    const fullStatement = 'FemoSpace Team updated your account information.\\n\\n' + lines.join('\\n') + '\\n\\nIf you have any questions or believe this change was not authorized, please contact FemoSpace Support.';
+    const identityDetails = [
+      'Name: ' + ([after.profile?.firstName, after.profile?.lastName].filter(Boolean).join(' ') || 'Not set'),
+      'Femo ID: ' + String(after.femoId ?? 'Not set'),
+      'Femo Mail: ' + String(after.femoMail || 'Not set'),
+      'Email: ' + String(after.email || 'Not set'),
+      'Phone: ' + ([after.phone?.countryCode, after.phone?.number].filter(Boolean).join(' ') || 'Not set'),
+      'Username: @' + String(after.username || 'Not set'),
+    ];
+    const fullStatement = 'FemoSpace Team updated your account information.\n\nChanges made:\n' + lines.join('\n') + '\n\nYour current FemoSpace account details:\n' + identityDetails.join('\n') + '\n\nIf you have any questions or believe this change was not authorized, please contact FemoSpace Support.';
     try {
       await this.notifications.create({
         userId, type: 'admin_account_update', category: 'system',
