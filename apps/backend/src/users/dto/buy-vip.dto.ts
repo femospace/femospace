@@ -2,7 +2,7 @@ import { IsNotEmpty, IsNumber, IsEnum, IsString, IsOptional, Min, Max } from 'cl
 
 export class BuyVipDto {
     @IsNotEmpty()
-    @IsEnum(['card', 'paypal', 'crypto', 'wallet'])
+    @IsEnum(['card', 'paypal', 'crypto', 'wallet', 'stripe', 'binance', 'skrill', 'bank-transfer', 'payoneer', 'google'])
     paymentMethod: string;
 
     @IsNotEmpty()
