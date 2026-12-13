@@ -175,13 +175,15 @@ export class VipService {
 
     async getPendingPurchases() { return this.getAdminReviews('pending', ''); }
 
-    async reviewPurchase(purchaseId: string, approve: boolean, adminId: string, reason?: string) {
+    async reviewPurchase(purchaseId: string, approve: boolean, adminId: string, reviewer: { firstName?: string; lastName?: string; jobTitle?: string; adminRole?: string } = {}, reason?: string) {
         if (!Types.ObjectId.isValid(purchaseId)) throw new BadRequestException('Invalid VIP purchase');
         if (!approve && !String(reason || '').trim()) throw new BadRequestException('A rejection reason is required');
         const reviewedAt = new Date();
+        const reviewerName = [reviewer.firstName, reviewer.lastName].filter(Boolean).join(' ').trim() || 'FemoSpace Admin';
+        const reviewerPosition = String(reviewer.jobTitle || '').trim() || String(reviewer.adminRole || 'ADMIN').replace(/_/g, ' ');
         const update: any = approve
-            ? { status: 'completed', approvedAt: reviewedAt, reviewedById: adminId, reviewReason: '' }
-            : { status: 'failed', rejectedAt: reviewedAt, reviewedById: adminId, reviewReason: String(reason).trim() };
+            ? { status: 'completed', approvedAt: reviewedAt, reviewedById: adminId, reviewedByName: reviewerName, reviewedByPosition: reviewerPosition, reviewedByRole: reviewer.adminRole || 'ADMIN', reviewReason: '' }
+            : { status: 'failed', rejectedAt: reviewedAt, reviewedById: adminId, reviewedByName: reviewerName, reviewedByPosition: reviewerPosition, reviewedByRole: reviewer.adminRole || 'ADMIN', reviewReason: String(reason).trim() };
         const purchase: any = await this.vipPurchaseModel.findOneAndUpdate(
             { _id: new Types.ObjectId(purchaseId), status: 'pending' }, approve ? { $set: update } : { $set: update, $unset: { introOfferKey: 1 } }, { new: true },
         ).populate('userId', 'femoId username femoMail email phone profile.firstName profile.lastName profile.avatarUrl').exec();
@@ -216,7 +218,8 @@ export class VipService {
             'ADMIN REVIEW DETAILS',
             'Decision: ' + (approve ? 'Approved' : 'Rejected'),
             'Reviewed at: ' + reviewAt,
-            'Reviewed by: FemoSpace Admin',
+            'Reviewed by: ' + reviewerName,
+            'Position: ' + reviewerPosition,
             'Rejection reason: ' + (approve ? 'Not applicable' : String(reason).trim()), '',
             'VIP MEMBERSHIP',
             'Status: ' + (approve ? 'Active' : 'Not activated'),
