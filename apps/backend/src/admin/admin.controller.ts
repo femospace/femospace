@@ -257,7 +257,7 @@ export class AdminController {
   @Roles('admin')
   async updateManagedUser(@Param('id') id: string, @Req() req: any, @Body() body: any) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
-    const current = await this.users.findById(id).select('_id').lean().exec();
+    const current = await this.users.findById(id).select('_id email phone.countryCode phone.number').lean().exec();
     if (!current) throw new NotFoundException('User not found');
 
     const update: Record<string, any> = {};
@@ -286,16 +286,37 @@ export class AdminController {
     for (const key of preferenceFields) copy(body.preferences, key, 'preferences.' + key);
 
     if (!Object.keys(update).length) throw new BadRequestException('No supported user fields were supplied');
-    if (update.email !== undefined && (typeof update.email !== 'string' || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(update.email.trim()))) {
-      throw new BadRequestException('Enter a valid email address');
+    if (update.email !== undefined) {
+      if (typeof update.email !== 'string') throw new BadRequestException('Enter a valid email address');
+      update.email = update.email.trim().toLowerCase();
+      // Correct whitespace-aware email validation (single escaped regex tokens).
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(update.email)) {
+        throw new BadRequestException('Enter a valid email address');
+      }
+      // A changed email must be verified again; never carry verification from the old address.
+      if (update.email !== String((current as any).email || '').trim().toLowerCase()) {
+        update.isEmailVerified = false;
+      }
+    }
+    // A changed phone number must be verified again.
+    const nextCountryCode = update['phone.countryCode'] !== undefined ? String(update['phone.countryCode']).trim() : String((current as any).phone?.countryCode || '').trim();
+    const nextPhoneNumber = update['phone.number'] !== undefined ? String(update['phone.number']).trim() : String((current as any).phone?.number || '').trim();
+    const oldCountryCode = String((current as any).phone?.countryCode || '').trim();
+    const oldPhoneNumber = String((current as any).phone?.number || '').trim();
+    if (nextCountryCode !== oldCountryCode || nextPhoneNumber !== oldPhoneNumber) {
+      update['phone.verified'] = false;
+      update.isPhoneVerified = false;
     }
     if (update.username !== undefined) {
       if (typeof update.username !== 'string') throw new BadRequestException('Username must be text');
       update.username = update.username.trim().replace(/^@/, '').toLowerCase();
       if (!/^[a-z0-9_]{3,30}$/.test(update.username)) throw new BadRequestException('Username must be 3–30 characters and use letters, numbers or underscores');
     }
-    if (update.femoMail !== undefined && (typeof update.femoMail !== 'string' || !update.femoMail.trim())) {
-      throw new BadRequestException('FemoMail cannot be empty');
+    if (update.femoMail !== undefined) {
+      if (typeof update.femoMail !== 'string' || !update.femoMail.trim()) {
+        throw new BadRequestException('FemoMail cannot be empty');
+      }
+      update.femoMail = update.femoMail.trim().toLowerCase();
     }
     if (update['profile.gender'] !== undefined && !['Male', 'Female', 'Non-binary', 'Other', 'Prefer not to say'].includes(update['profile.gender'])) {
       throw new BadRequestException('Invalid profile gender');
