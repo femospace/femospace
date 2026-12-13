@@ -106,6 +106,14 @@ export class VipService {
         return { url: session.url, sessionId: session.id, purchaseId: purchase._id };
     }
 
+    async releaseExpiredCheckout(purchaseId: string) {
+        if (!Types.ObjectId.isValid(purchaseId)) return;
+        await this.vipPurchaseModel.updateOne(
+            { _id: new Types.ObjectId(purchaseId), status: 'pending', isIntroOffer: true },
+            { $set: { status: 'failed', reviewReason: 'Stripe checkout expired or was cancelled' }, $unset: { introOfferKey: 1 } },
+        );
+    }
+
     async completePurchase(purchaseId: string, providerReference: string) {
         if (!Types.ObjectId.isValid(purchaseId)) throw new BadRequestException('Invalid VIP purchase');
         const purchase = await this.vipPurchaseModel.findOneAndUpdate(
