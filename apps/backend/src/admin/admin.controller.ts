@@ -92,64 +92,83 @@ export class AdminController {
   }
 
 
-  // Sends an account-change security notice to the user's current and previous email addresses.
-  private async sendAccountChangeEmails(recipients: string[], subject: string, details: string, user: any) {
-    const apiKey = this.config.get<string>('RESEND_API_KEY');
-    const from = this.config.get<string>('RESEND_FROM_EMAIL');
-    const uniqueRecipients = [...new Set(recipients.map((value) => String(value || '').trim().toLowerCase()).filter((value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)))];
-    if (!uniqueRecipients.length) return { sent: 0, failed: 0, reason: 'No valid recipient email' };
-    if (!apiKey || !from) return { sent: 0, failed: uniqueRecipients.length, reason: 'Resend is not configured' };
-    const escape = (value: string) => String(value ?? 'Not available').replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || char));
-    const name = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'FemoSpace member';
-    const rows = details.split('\n').filter(Boolean).map((line) => '<tr><td style="padding:12px;border-bottom:1px solid #e8edf4;color:#526071">' + escape(line) + '</td></tr>').join('');
-    const html = '<div style="margin:0;padding:30px 12px;background:#eef2f8;font-family:Arial,Helvetica,sans-serif;color:#172033"><div style="max-width:640px;margin:auto;background:#fff;border:1px solid #e3e9f2;border-radius:20px;overflow:hidden"><div style="padding:34px;background:linear-gradient(135deg,#142653,#315da8);color:#fff"><div style="font-size:12px;letter-spacing:3px;color:#d6e2ff">FEMOSPACE ACCOUNT SECURITY</div><h1 style="font-size:28px;margin:16px 0 8px">Your account details were updated</h1><p style="margin:0;color:#e5edff;line-height:1.6">An authorized FemoSpace Team administrator updated information on your account.</p></div><div style="padding:30px"><p style="font-size:16px">Hello <strong>' + escape(name) + '</strong>,</p><p style="line-height:1.7;color:#526071">The following changes were made to your FemoSpace account:</p><table style="width:100%;border-collapse:collapse;background:#f7f9fd;border:1px solid #e7edf5">' + rows + '</table><div style="margin-top:22px;padding:18px;border-radius:14px;background:#fff7e8;color:#79551c;line-height:1.7"><strong>Did not expect this change?</strong><br>If you have any questions or believe this change was not authorized, please contact FemoSpace Support immediately.</div><div style="margin-top:26px;padding-top:20px;border-top:1px solid #e8edf4;color:#687386;line-height:1.8"><strong style="color:#172033">The FemoSpace Team</strong><br>FemoSpace — a platform by SS Corporate Inc.<br><a href="https://femospace.space/" style="color:#2460b7">femospace.space</a></div></div></div></div>';
-    let sent = 0, failed = 0;
-    for (const to of uniqueRecipients) {
-      try {
-        const response = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, text: 'Hello ' + name + ',\n\nFemoSpace Team updated your account details:\n' + details + '\n\nIf you have any questions, please contact FemoSpace Support.\n\nThe FemoSpace Team\nhttps://femospace.space/', html }) });
-        if (response.ok) sent++; else failed++;
-      } catch (_) { failed++; }
-    }
-    return { sent, failed };
-  }
-
+  // Creates one detailed in-app notification for every individual Admin-edited profile field.
   private async notifyManagedUserOfChanges(userId: string, before: any, after: any, fields: string[]) {
-    const labels: Record<string, string> = {
-      email: 'Email address', femoMail: 'Femo Mail', femoId: 'Femo ID',
-      'phone.countryCode': 'Phone country code', 'phone.number': 'Phone number',
-      'profile.firstName': 'First name', 'profile.lastName': 'Last name',
-    };
+    const tracked: Array<{ path: string; label: string }> = [
+      { path: 'username', label: 'Username' },
+      { path: 'roles', label: 'Roles' },
+      { path: 'vipExpiresAt', label: 'VIP expiry date' },
+      { path: 'profile.city', label: 'City' },
+      { path: 'profile.country', label: 'Country' },
+      { path: 'profile.birthday', label: 'Birthday' },
+      { path: 'profile.gender', label: 'Gender' },
+      { path: 'profile.avatarUrl', label: 'Avatar image URL' },
+      { path: 'profile.coverImage', label: 'Cover image URL' },
+      { path: 'profile.skills', label: 'Skills' },
+      { path: 'profile.socials', label: 'Social links' },
+      { path: 'profile.fieldVisibility', label: 'Profile field visibility' },
+      { path: 'profile.bio', label: 'Bio' },
+      { path: 'phone.countryCode', label: 'Phone country code' },
+      { path: 'phone.number', label: 'Phone number' },
+      { path: 'phone.verified', label: 'Phone verification status' },
+      { path: 'isEmailVerified', label: 'Email verification status' },
+      { path: 'isPhoneVerified', label: 'Phone verification status' },
+      { path: 'isVip', label: 'VIP account status' },
+      { path: 'isCreatorCertified', label: 'Creator certification status' },
+      { path: 'isOnboardingCompleted', label: 'Onboarding status' },
+      { path: 'termsAccepted', label: 'Terms acceptance status' },
+      { path: 'privacyAccepted', label: 'Privacy acceptance status' },
+      { path: 'preferences.languageCode', label: 'Language code' },
+      { path: 'preferences.theme', label: 'Theme' },
+    ];
     const read = (source: any, path: string) => path.split('.').reduce((value, key) => value?.[key], source);
-    const tracked = ['email', 'femoMail', 'femoId', 'phone.countryCode', 'phone.number', 'profile.firstName', 'profile.lastName'];
-    const changes = tracked.filter((path) => {
-      const left = String(read(before, path) ?? '');
-      const right = String(read(after, path) ?? '');
-      return left !== right;
-    });
-    if (!changes.length) return { changed: false, emailDelivery: { sent: 0, failed: 0 } };
-    const lines = changes.map((path) => labels[path] + ': "' + String(read(before, path) ?? 'Not set') + '" → "' + String(read(after, path) ?? 'Not set') + '"');
-    const identityDetails = [
+    const printable = (value: any) => {
+      if (value === undefined || value === null || value === '') return 'Not set';
+      if (value instanceof Date) return value.toISOString();
+      if (typeof value === 'object') return JSON.stringify(value, null, 2);
+      return String(value);
+    };
+    const changed = tracked.filter(({ path }) => printable(read(before, path)) !== printable(read(after, path)));
+    if (!changed.length) return { changed: false, notificationsCreated: 0 };
+    const currentDetails = [
       'Name: ' + ([after.profile?.firstName, after.profile?.lastName].filter(Boolean).join(' ') || 'Not set'),
+      'Username: @' + String(after.username || 'Not set'),
       'Femo ID: ' + String(after.femoId ?? 'Not set'),
       'Femo Mail: ' + String(after.femoMail || 'Not set'),
       'Email: ' + String(after.email || 'Not set'),
-      'Phone: ' + ([after.phone?.countryCode, after.phone?.number].filter(Boolean).join(' ') || 'Not set'),
-      'Username: @' + String(after.username || 'Not set'),
-    ];
-    const fullStatement = 'FemoSpace Team updated your account information.\n\nChanges made:\n' + lines.join('\n') + '\n\nYour current FemoSpace account details:\n' + identityDetails.join('\n') + '\n\nIf you have any questions or believe this change was not authorized, please contact FemoSpace Support.';
-    try {
-      await this.notifications.create({
-        userId, type: 'admin_account_update', category: 'system',
-        title: 'Your account details were updated',
-        message: 'FemoSpace Team changed: ' + changes.map((path) => labels[path]).join(', ') + '. Tap to view the full statement.',
-        details: fullStatement, priority: 'high', deliveryChannels: ['in-app'],
-      });
-    } catch (_) { /* Preserve the saved account update; email/audit delivery is reported separately. */ }
-    const oldEmail = String(before.email || '').trim().toLowerCase();
-    const newEmail = String(after.email || '').trim().toLowerCase();
-    const recipients = oldEmail !== newEmail ? [oldEmail, newEmail] : [newEmail || oldEmail];
-    const emailDelivery = await this.sendAccountChangeEmails(recipients, 'Important: Your FemoSpace account details changed', fullStatement, after);
-    return { changed: true, changedFields: changes, emailDelivery };
+      'Phone: ' + [after.phone?.countryCode, after.phone?.number].filter(Boolean).join(' '),
+      'Roles: ' + (Array.isArray(after.roles) ? after.roles.join(', ') : 'Not set'),
+      'City: ' + String(after.profile?.city || 'Not set'),
+      'Country: ' + String(after.profile?.country || 'Not set'),
+      'Birthday: ' + printable(after.profile?.birthday),
+      'Gender: ' + String(after.profile?.gender || 'Not set'),
+      'Bio: ' + String(after.profile?.bio || 'Not set'),
+      'VIP: ' + (after.isVip ? 'Active' : 'Inactive'),
+      'VIP expiry: ' + printable(after.vipExpiresAt),
+      'Email verified: ' + String(!!after.isEmailVerified),
+      'Phone verified: ' + String(!!after.isPhoneVerified),
+      'Language: ' + String(after.preferences?.languageCode || 'Not set'),
+      'Theme: ' + String(after.preferences?.theme || 'Not set'),
+    ].join('\n');
+    let created = 0;
+    for (const item of changed) {
+      const oldValue = printable(read(before, item.path));
+      const newValue = printable(read(after, item.path));
+      const statement = 'FemoSpace Team විසින් ඔබගේ ' + item.label + ' වෙනස් කරන ලදී.\n\n' +
+        'වෙනස පිළිබඳ සම්පූර්ණ විස්තරය:\n' + item.label + '\nපෙර අගය: ' + oldValue +
+        '\nනව අගය: ' + newValue + '\n\nඔබගේ වර්තමාන FemoSpace ගිණුම් විස්තර:\n' +
+        currentDetails + '\n\nගැටලුවක් හෝ ප්‍රශ්නයක් ඇත්නම් FemoSpace සහය ලබාගන්න.';
+      try {
+        await this.notifications.create({
+          userId, type: 'admin_account_update', category: 'system',
+          title: item.label + ' updated by FemoSpace Team',
+          message: 'FemoSpace Team විසින් ඔබගේ ' + item.label + ' වෙනස් කරන ලදී. සම්පූර්ණ statement එක බැලීමට මෙය click කරන්න.',
+          details: statement, priority: 'high', deliveryChannels: ['in-app'], isRead: false,
+        });
+        created++;
+      } catch (_) { /* Keep the profile update successful even if an individual notice fails. */ }
+    }
+    return { changed: true, changedFields: changed.map((item) => item.path), notificationsCreated: created };
   }
 
   private async nextServiceNumber(): Promise<string> {
@@ -318,7 +337,7 @@ export class AdminController {
   @Roles('admin')
   async updateManagedUser(@Param('id') id: string, @Req() req: any, @Body() body: any) {
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
-    const current = await this.users.findById(id).select('_id email femoId femoMail username profile.firstName profile.lastName phone.countryCode phone.number').lean().exec();
+    const current = await this.users.findById(id).select('_id email femoId femoMail username roles vipExpiresAt isVip isEmailVerified isPhoneVerified isCreatorCertified isOnboardingCompleted termsAccepted privacyAccepted profile.firstName profile.lastName profile.city profile.country profile.birthday profile.gender profile.avatarUrl profile.coverImage profile.skills profile.socials profile.fieldVisibility profile.bio phone.countryCode phone.number phone.verified preferences.languageCode preferences.theme').lean().exec();
     if (!current) throw new NotFoundException('User not found');
 
     const update: Record<string, any> = {};
