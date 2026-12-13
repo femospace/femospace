@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsEnum, IsString, Min, Max } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsEnum, IsString, IsOptional, Min, Max } from 'class-validator';
 
 export class BuyVipDto {
     @IsNotEmpty()
@@ -11,6 +11,11 @@ export class BuyVipDto {
     @Max(12)
     durationMonths: number; // 1, 3, 6, or 12 months
 
+    @IsOptional()
     @IsString()
     transactionId?: string;
+
+    @IsOptional()
+    @IsString()
+    proofUrl?: string;
 }
