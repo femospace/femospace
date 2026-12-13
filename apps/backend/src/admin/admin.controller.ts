@@ -798,8 +798,60 @@ export class AdminController {
     return { source: 'mongodb', request, notificationCreated: true, emailDelivery };
   }
 
+  private canAccessTaskManagement(req: any): boolean {
+    return ['SUPER_ADMIN', 'A_PLUS_ACCOUNTANT'].includes(String(req.user?.adminRole || ''));
+  }
+
   private isTaskApprover(req: any): boolean {
-    return ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(req.user?.adminRole);
+    return this.canAccessTaskManagement(req);
+  }
+
+  @Get('tasks/activity')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async listAdminTaskActivity(@Req() req: any, @Query('q') q = '', @Query('category') category = '', @Query('limit') limit = '200') {
+    if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Tasks are restricted to Super Admin and A+ Accountant');
+    const parsedLimit = Math.min(500, Math.max(1, Number.parseInt(limit, 10) || 200));
+    const items = await this.audit.findAdminActivities({ limit: parsedLimit });
+    const normalized = String(q || '').trim().toLowerCase();
+    const filtered = items.filter((item: any) => {
+      const metadata = item.metadata || {};
+      const categoryMatch = !category || String(metadata.department || metadata.actorRole || '').toLowerCase().includes(String(category).toLowerCase());
+      const text = [metadata.actorName, metadata.actorRole, metadata.department, metadata.method, metadata.endpoint, item.action, metadata.targetRecordId].join(' ').toLowerCase();
+      return categoryMatch && (!normalized || text.includes(normalized));
+    });
+    return { source: 'mongodb', items: filtered, total: filtered.length, generatedAt: new Date().toISOString() };
+  }
+
+  @Get('tasks/employees')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async listTaskEmployees(@Req() req: any) {
+    if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Employee profiles are restricted to Super Admin and A+ Accountant');
+    const [staff, counts] = await Promise.all([
+      this.staff.find().select('-passwordHash').sort({ department: 1, role: 1, firstName: 1 }).lean().exec(),
+      this.audit.countAdminActivitiesByEmployee(),
+    ]);
+    const countMap = new Map(counts.map((entry: any) => [String(entry._id), entry]));
+    const employees = staff.map((employee: any) => {
+      const count: any = countMap.get(String(employee._id)) || {};
+      return { ...employee, taskCounts: { total: count.total || 0, currentMonth: count.currentMonth || 0, previousMonth: count.previousMonth || 0 } };
+    });
+    return { source: 'mongodb', employees, total: employees.length };
+  }
+
+  @Get('tasks/employees/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async getTaskEmployee(@Param('id') id: string, @Req() req: any) {
+    if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Employee profiles are restricted to Super Admin and A+ Accountant');
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid employee ID');
+    const employee: any = await this.staff.findById(id).select('-passwordHash').lean().exec();
+    if (!employee) throw new NotFoundException('Employee not found');
+    const activity = await this.audit.findAdminActivities({ actorAdminId: id, limit: 500 });
+    const counts = await this.audit.countAdminActivitiesByEmployee();
+    const count: any = counts.find((entry: any) => String(entry._id) === id) || {};
+    return { source: 'mongodb', employee, taskCounts: { total: count.total || 0, currentMonth: count.currentMonth || 0, previousMonth: count.previousMonth || 0 }, activity };
   }
 
   @Get('tasks')
@@ -808,7 +860,7 @@ export class AdminController {
   async listTasks(@Req() req: any) {
     const id = String(req.user?.adminId || req.user?.sub || '');
     const role = String(req.user?.adminRole || '');
-    const isAPlus = ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(role);
+    if (!this.canAccessTaskManagement(req)) throw new ForbiddenException('Tasks are restricted to Super Admin and A+ Accountant');\n    const isAPlus = true;
     const filter = isAPlus ? {} : { $or: [{ $and: [{ status: 'OPEN' }, { assignToGroup: { $ne: 'A_PLUS' } }] }, { assigneeId: id }] };
     const items = await this.tasks.find(filter).sort({ createdAt: -1 }).lean().exec();
     return { source: 'mongodb', items, total: items.length };
@@ -834,7 +886,7 @@ export class AdminController {
     const staffId = String(req.user?.adminId || req.user?.sub || '');
     const name = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Staff';
     const role = String(req.user?.adminRole || '');
-    const isAPlus = ['SUPER_ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','A_PLUS_ACCOUNTANT'].includes(role);
+    const isAPlus = ['SUPER_ADMIN','A_PLUS_ACCOUNTANT'].includes(role);
     const eligibility: any = { _id: id, status: 'OPEN' };
     if (!isAPlus) eligibility.assignToGroup = { $ne: 'A_PLUS' };
     const item = await this.tasks.findOneAndUpdate(eligibility, { $set: { status: 'IN_PROGRESS', assigneeId: staffId, assigneeName: name } }, { new: true }).lean().exec();
