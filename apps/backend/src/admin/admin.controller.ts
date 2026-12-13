@@ -888,7 +888,7 @@ export class AdminController {
     const priority = ['NORMAL','HIGH','URGENT'].includes(body.priority) ? body.priority : 'NORMAL';
     const dueAt = body.dueAt ? new Date(body.dueAt) : null;
     if (dueAt && Number.isNaN(dueAt.getTime())) throw new BadRequestException('Invalid task deadline');
-    return this.tasks.create({ title: body.title.trim(), description: body.description.trim(), createdById: id, createdByName: name, assignToGroup, approvalMode: isSuperAdmin && assignToGroup === 'A_PLUS' ? 'SUPER_ADMIN_ONLY' : 'A_PLUS_ALLOWED', status: 'OPEN', taskSource, priority, dueAt });
+    return this.tasks.create({ title: body.title.trim(), description: body.description.trim(), createdById: id, createdByName: name, assignToGroup, approvalMode: isSuperAdmin && assignToGroup === 'A_PLUS' ? 'SUPER_ADMIN_ONLY' : 'A_PLUS_ALLOWED', status: 'OPEN', taskSource, priority, ...(dueAt ? { dueAt } : {}) });
   }
 
   @Patch('tasks/:id/claim')
