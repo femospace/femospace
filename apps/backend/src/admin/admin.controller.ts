@@ -395,6 +395,15 @@ export class AdminController {
       .select('femoId username email status accountRestriction').lean().exec();
     await this.audit.log({ userId: id, action: 'ADMIN_USER_STATUS_CHANGED', category: 'USER_MANAGEMENT',
       metadata: { adminId: String(req.user?.adminId || req.user?.userId || 'admin'), status, restriction, changedAt: now.toISOString() }, status: 'SUCCESS' });
+    try {
+      const title = action === 'ACTIVE' ? 'Account access restored' : action === 'BANNED' ? 'Temporary account ban' : action === 'SUSPENDED' ? 'Account suspended' : 'Temporary account block';
+      const message = action === 'ACTIVE'
+        ? 'Your FemoSpace account is active again.'
+        : 'Your FemoSpace account status was changed to ' + status + '. ' +
+          (restriction?.expiresAt ? 'Access is expected to be restored after ' + restriction.expiresAt.toISOString() + '. ' : '') +
+          (restriction?.reason ? 'Reason: ' + restriction.reason : '');
+      await this.notifications.create({ userId: id, type: 'account_status', category: 'system', title, message, priority: 'high', deliveryChannels: ['in-app'] });
+    } catch (_) { /* Account status remains authoritative even if an in-app notice cannot be stored. */ }
     return { source: 'mongodb', success: true, user: updated };
   }
 
