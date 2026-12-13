@@ -21,6 +21,9 @@ export class Notification {
     message: string;
 
     @Prop()
+    details?: string;
+
+    @Prop()
     entityType?: string; // post, video, reel, page, group
 
     @Prop()
