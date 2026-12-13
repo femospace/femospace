@@ -210,7 +210,7 @@ export class AdminController {
           'femoId username email femoMail profile.firstName profile.lastName profile.avatarUrl',
           'profile.city profile.country profile.gender profile.birthday profile.bio profile.coverImage profile.skills profile.socials profile.fieldVisibility',
           'phone.countryCode phone.number phone.verified isPhoneVerified isEmailVerified',
-          'roles status createdAt updatedAt lastSeenAt isVip vipExpiresAt isCreatorCertified',
+          'roles status accountRestriction createdAt updatedAt lastSeenAt isVip vipExpiresAt isCreatorCertified',
           'isOnboardingCompleted termsAccepted privacyAccepted preferences.languageCode preferences.theme preferences.emailNotifications preferences.pushNotifications',
         ].join(' '))
         .sort({ createdAt: -1 })
