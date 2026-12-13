@@ -57,12 +57,12 @@ export class VipController {
     @Post('admin/:id/approve')
     @UseGuards(RolesGuard)
     @Roles('admin')
-    async approve(@Req() req: any, @Param('id') id: string) { return { success: true, data: await this.vipService.reviewPurchase(id, true, req.user.userId) }; }
+    async approve(@Req() req: any, @Param('id') id: string) { return { success: true, data: await this.vipService.reviewPurchase(id, true, req.user.userId, { firstName: req.user.firstName, lastName: req.user.lastName, jobTitle: req.user.jobTitle, adminRole: req.user.adminRole }) }; }
 
     @Post('admin/:id/reject')
     @UseGuards(RolesGuard)
     @Roles('admin')
-    async reject(@Req() req: any, @Param('id') id: string, @Body() body: { reason?: string }) { return { success: true, data: await this.vipService.reviewPurchase(id, false, req.user.userId, body.reason) }; }
+    async reject(@Req() req: any, @Param('id') id: string, @Body() body: { reason?: string }) { return { success: true, data: await this.vipService.reviewPurchase(id, false, req.user.userId, { firstName: req.user.firstName, lastName: req.user.lastName, jobTitle: req.user.jobTitle, adminRole: req.user.adminRole }, body.reason) }; }
 
     @Get('history')
     async getHistory(@Req() req: any) {
