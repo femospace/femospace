@@ -68,15 +68,20 @@ export class KycService {
 
     async submitLevel1(userId: string, dto: SubmitLevel1Dto) {
         const profile = await this.getProfile(userId);
-        profile.extractedData = {
-            ...profile.extractedData,
-            fullName: dto.fullName,
-            dob: new Date(dto.dob),
-            country: dto.country,
-        };
-        profile.submissionCount = (profile.submissionCount || 0) + 1;
-        await profile.save();
-        return profile;
+        // getProfile returns a plain response object (with documents/request metadata),
+        // not a hydrated Mongoose document. Persist through the model instead of save().
+        await this.profileModel.updateOne(
+            { userId },
+            {
+                $set: {
+                    'extractedData.fullName': dto.fullName,
+                    'extractedData.dob': new Date(dto.dob),
+                    'extractedData.country': dto.country,
+                },
+                $inc: { submissionCount: 1 },
+            },
+        ).exec();
+        return this.getProfile(userId);
     }
 
     async uploadDocument(userId: string, type: KYCDocumentType, file: Express.Multer.File) {
@@ -112,12 +117,17 @@ export class KycService {
             status: KYCDocumentStatus.PENDING,
             uploadedAt: new Date(),
         });
-        const profile = await this.getProfile(userId);
         const allDocs = await this.documentModel.find({ userId }).select('type').lean().exec();
-        const hasIdentity = allDocs.some((doc: any) => PRIMARY_TYPES.includes(doc.type));
+        const hasPassport = allDocs.some((doc: any) => doc.type === KYCDocumentType.PASSPORT);
+        const hasDriverFront = allDocs.some((doc: any) => doc.type === KYCDocumentType.DRIVING_LICENSE_FRONT);
+        const hasDriverBack = allDocs.some((doc: any) => doc.type === KYCDocumentType.DRIVING_LICENSE_BACK);
+        const hasNicFront = allDocs.some((doc: any) => doc.type === KYCDocumentType.NIC_FRONT);
+        const hasNicBack = allDocs.some((doc: any) => doc.type === KYCDocumentType.NIC_BACK);
+        const hasIdentity = hasPassport || (hasDriverFront && hasDriverBack) || (hasNicFront && hasNicBack);
         const hasSelfie = allDocs.some((doc: any) => doc.type === KYCDocumentType.SELFIE);
-        profile.status = hasIdentity && hasSelfie ? KYCStatus.DOCUMENTS_SUBMITTED : KYCStatus.PENDING;
-        await profile.save();
+        const nextStatus = hasIdentity && hasSelfie ? KYCStatus.DOCUMENTS_SUBMITTED : KYCStatus.PENDING;
+        // Do not call save() on getProfile(): it returns a plain object, not a Mongoose document.
+        await this.profileModel.updateOne({ userId }, { $set: { status: nextStatus } }).exec();
         await this.audit.log({ userId, action: 'KYC_DOCUMENT_UPLOADED', category: 'VERIFICATION', metadata: { documentType: type, documentId: String(document._id) }, status: 'SUCCESS' });
         if (ADDITIONAL_TYPES.includes(type)) {
             await this.verificationRequests.updateOne(
