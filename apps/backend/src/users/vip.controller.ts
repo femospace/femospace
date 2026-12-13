@@ -4,10 +4,6 @@ import { BuyVipDto } from './dto/buy-vip.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
-import { RolesGuard } from '../auth/guards/roles.guard';
-import { Roles } from '../auth/decorators/roles.decorator';
-import { ConfigService } from '@nestjs/config';
-import Stripe from 'stripe';
 
 @Controller('vip')
 @UseGuards(JwtAuthGuard)
@@ -45,21 +41,6 @@ export class VipController {
             data: status,
         };
     }
-
-    @Get('admin/pending')
-    @UseGuards(RolesGuard)
-    @Roles('admin')
-    async getPending() { return { success: true, data: await this.vipService.getPendingPurchases() }; }
-
-    @Post('admin/:id/approve')
-    @UseGuards(RolesGuard)
-    @Roles('admin')
-    async approve(@Req() req: any, @Param('id') id: string) { return { success: true, data: await this.vipService.reviewPurchase(id, true, req.user.userId) }; }
-
-    @Post('admin/:id/reject')
-    @UseGuards(RolesGuard)
-    @Roles('admin')
-    async reject(@Req() req: any, @Param('id') id: string, @Body() body: { reason?: string }) { return { success: true, data: await this.vipService.reviewPurchase(id, false, req.user.userId, body.reason) }; }
 
     @Get('admin/pending')
     @UseGuards(RolesGuard)
