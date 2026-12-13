@@ -262,7 +262,7 @@ export class VipService {
             'Phone: ' + ([user.phone?.countryCode, user.phone?.number].filter(Boolean).join(' ') || 'Not set'), '',
             'If you have any questions or need help, please contact FemoSpace Support.',
             'The FemoSpace Team',
-        ].join('\\n');
+        ].join('\n');
         await this.notificationModel.create({
             userId: String(user._id),
             type: approve ? 'vip_payment_approved' : 'vip_payment_rejected',
