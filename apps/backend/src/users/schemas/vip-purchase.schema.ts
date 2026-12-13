@@ -11,7 +11,7 @@ export class VipPurchase {
     @Prop({ required: true })
     amount: number;
 
-    @Prop({ required: true, enum: ['card', 'paypal', 'crypto', 'wallet', 'stripe', 'binance', 'skrill', 'bank-transfer'] })
+    @Prop({ required: true, enum: ['card', 'paypal', 'crypto', 'wallet', 'stripe', 'binance', 'skrill', 'bank-transfer', 'payoneer', 'google'] })
     paymentMethod: string;
 
     @Prop({ required: true, enum: ['pending', 'completed', 'failed', 'refunded'], default: 'pending' })
