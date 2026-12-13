@@ -92,10 +92,29 @@ export class AdminController {
   }
 
 
+  // Preserve the existing email alert for core account identity changes only.
+  private async sendAccountChangeEmails(recipients: string[], details: string, user: any) {
+    const apiKey = this.config.get<string>('RESEND_API_KEY');
+    const from = this.config.get<string>('RESEND_FROM_EMAIL');
+    const unique = [...new Set(recipients.map((v) => String(v || '').trim().toLowerCase()).filter((v) => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v)))];
+    if (!apiKey || !from || !unique.length) return { sent: 0, failed: unique.length };
+    const safe = (v: string) => String(v ?? 'Not set').replace(/[&<>"]/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch] || ch));
+    const name = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'FemoSpace member';
+    const html = '<div style="font-family:Arial;background:#eef2f8;padding:28px;color:#172033"><div style="max-width:640px;margin:auto;background:#fff;border-radius:18px;overflow:hidden"><header style="padding:30px;background:#19366c;color:white"><h1>FemoSpace account security update</h1><p>Your account identity details were changed by the FemoSpace Team.</p></header><main style="padding:30px"><p>Hello <b>' + safe(name) + '</b>,</p><pre style="white-space:pre-wrap;background:#f5f7fb;padding:18px;border-radius:12px">' + safe(details) + '</pre><p>If you have any questions, please contact FemoSpace Support.</p><b>The FemoSpace Team</b><br><a href="https://femospace.space/">femospace.space</a></main></div></div>';
+    let sent = 0, failed = 0;
+    for (const to of unique) {
+      try {
+        const res = await fetch('https://api.resend.com/emails', { method:'POST', headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'}, body:JSON.stringify({from,to:[to],subject:'Important: Your FemoSpace account details changed',text:'Hello '+name+',\\n\\n'+details+'\\n\\nIf you have any questions, contact FemoSpace Support.\\nThe FemoSpace Team',html}) });
+        if (res.ok) sent++; else failed++;
+      } catch (_) { failed++; }
+    }
+    return { sent, failed };
+  }
+
   // Creates one detailed in-app notification for every individual Admin-edited profile field.
   private async notifyManagedUserOfChanges(userId: string, before: any, after: any, fields: string[]) {
     const tracked: Array<{ path: string; label: string }> = [
-      { path: 'username', label: 'Username' },
+      { path: 'email', label: 'Email address' },\n      { path: 'femoMail', label: 'Femo Mail' },\n      { path: 'femoId', label: 'Femo ID' },\n      { path: 'profile.firstName', label: 'First name' },\n      { path: 'profile.lastName', label: 'Last name' },\n      { path: 'username', label: 'Username' },
       { path: 'roles', label: 'Roles' },
       { path: 'vipExpiresAt', label: 'VIP expiry date' },
       { path: 'profile.city', label: 'City' },
@@ -168,7 +187,16 @@ export class AdminController {
         created++;
       } catch (_) { /* Keep the profile update successful even if an individual notice fails. */ }
     }
-    return { changed: true, changedFields: changed.map((item) => item.path), notificationsCreated: created };
+    const emailPaths = ['email', 'femoMail', 'femoId', 'profile.firstName', 'profile.lastName'];
+    const emailChanges = changed.filter((item) => emailPaths.includes(item.path));
+    let emailDelivery = { sent: 0, failed: 0 };
+    if (emailChanges.length) {
+      const emailStatement = emailChanges.map((item) => item.label + ': "' + printable(read(before, item.path)) + '" -> "' + printable(read(after, item.path)) + '"').join('\\n');
+      const oldEmail = String(before.email || '').trim().toLowerCase();
+      const newEmail = String(after.email || '').trim().toLowerCase();
+      emailDelivery = await this.sendAccountChangeEmails(oldEmail !== newEmail ? [oldEmail, newEmail] : [newEmail || oldEmail], emailStatement, after);
+    }
+    return { changed: true, changedFields: changed.map((item) => item.path), notificationsCreated: created, emailDelivery };
   }
 
   private async nextServiceNumber(): Promise<string> {
