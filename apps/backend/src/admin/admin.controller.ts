@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, Post, Patch, Param, Query, Req, UnauthorizedException, UseGuards, ForbiddenException, NotFoundException, BadRequestException, ConflictException,
+  Body, Controller, Get, Post, Patch, Delete, Param, Query, Req, UnauthorizedException, UseGuards, ForbiddenException, NotFoundException, BadRequestException, ConflictException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
@@ -355,6 +355,88 @@ export class AdminController {
       if (error?.code === 11000) throw new ConflictException('A unique account field is already used by another user');
       throw error;
     }
+  }
+
+
+  @Patch('users/:id/status')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async setManagedUserStatus(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
+    const user = await this.users.findById(id).select('_id femoId status').lean().exec();
+    if (!user) throw new NotFoundException('User not found');
+    const action = String(body.action || '').toUpperCase();
+    const now = new Date();
+    let status = 'active';
+    let restriction: any = null;
+    if (action === 'BANNED') {
+      const days = Number(body.durationDays);
+      if (!Number.isInteger(days) || days < 1 || days > 365) throw new BadRequestException('Ban duration must be between 1 and 365 days');
+      status = 'banned';
+      restriction = { type: 'BANNED', startedAt: now, expiresAt: new Date(now.getTime() + days * 86400000), durationDays: days, reason: String(body.reason || '').trim(), setBy: String(req.user?.adminId || req.user?.userId || 'admin') };
+    } else if (action === 'SUSPENDED') {
+      const years = Number(body.durationYears);
+      if (!Number.isInteger(years) || years < 1 || years > 5) throw new BadRequestException('Suspension duration must be between 1 and 5 years');
+      status = 'suspended';
+      const expiresAt = new Date(now); expiresAt.setFullYear(expiresAt.getFullYear() + years);
+      restriction = { type: 'SUSPENDED', startedAt: now, expiresAt, durationYears: years, reason: String(body.reason || '').trim(), setBy: String(req.user?.adminId || req.user?.userId || 'admin') };
+    } else if (action === 'BLOCKED') {
+      const minutes = Number(body.durationMinutes || 0);
+      const days = Number(body.durationDays || 0);
+      if (minutes) {
+        if (!Number.isInteger(minutes) || minutes < 30 || minutes > 1440 || minutes % 30 !== 0) throw new BadRequestException('Block duration must be in 30-minute steps, up to 24 hours');
+      } else if (!Number.isInteger(days) || days < 2 || days > 5) {
+        throw new BadRequestException('After 24 hours, block duration must be 2 to 5 days');
+      }
+      const durationMs = minutes ? minutes * 60000 : days * 86400000;
+      status = 'blocked';
+      restriction = { type: 'BLOCKED', startedAt: now, expiresAt: new Date(now.getTime() + durationMs), durationMinutes: minutes || null, durationDays: days || (minutes === 1440 ? 1 : null), reason: String(body.reason || '').trim(), setBy: String(req.user?.adminId || req.user?.userId || 'admin') };
+    } else if (action !== 'ACTIVE') {
+      throw new BadRequestException('Action must be ACTIVE, BANNED, SUSPENDED or BLOCKED');
+    }
+    const updated = await this.users.findByIdAndUpdate(id, { $set: { status, accountRestriction: restriction } }, { new: true, runValidators: true })
+      .select('femoId username email status accountRestriction').lean().exec();
+    await this.audit.log({ userId: id, action: 'ADMIN_USER_STATUS_CHANGED', category: 'USER_MANAGEMENT',
+      metadata: { adminId: String(req.user?.adminId || req.user?.userId || 'admin'), status, restriction, changedAt: now.toISOString() }, status: 'SUCCESS' });
+    return { source: 'mongodb', success: true, user: updated };
+  }
+
+  @Patch('users/:id/femo-id')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async changeManagedUserFemoId(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
+    const femoId = Number(body.femoId);
+    if (!Number.isSafeInteger(femoId) || femoId < 1) throw new BadRequestException('Femo ID must be a positive whole number');
+    const current = await this.users.findById(id).select('_id femoId').lean().exec();
+    if (!current) throw new NotFoundException('User not found');
+    const duplicate = await this.users.findOne({ femoId, _id: { $ne: id } }).select('_id').lean().exec();
+    if (duplicate) throw new ConflictException('That Femo ID is already assigned to another user');
+    const updated = await this.users.findByIdAndUpdate(id, { $set: { femoId } }, { new: true, runValidators: true })
+      .select('femoId username email').lean().exec();
+    await this.audit.log({ userId: id, action: 'SUPER_ADMIN_FEMO_ID_CHANGED', category: 'USER_MANAGEMENT',
+      metadata: { adminId: String(req.user?.userId || 'femospace-super-admin'), oldFemoId: current.femoId, newFemoId: femoId }, status: 'SUCCESS' });
+    return { source: 'mongodb', success: true, user: updated };
+  }
+
+  @Delete('users/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async permanentlyDeleteManagedUser(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user ID');
+    if (body.confirm !== 'DELETE') throw new BadRequestException('Send confirm: DELETE to permanently remove this account');
+    const user = await this.users.findById(id).select('_id femoId username email').lean().exec();
+    if (!user) throw new NotFoundException('User not found');
+    if (String(req.user?.userId || '') === id) throw new ForbiddenException('You cannot permanently delete your own account');
+    await this.audit.log({ userId: id, action: 'ADMIN_USER_PERMANENTLY_DELETED', category: 'USER_MANAGEMENT',
+      metadata: { adminId: String(req.user?.adminId || req.user?.userId || 'admin'), femoId: user.femoId, username: user.username, email: user.email }, status: 'SUCCESS' });
+    await Promise.all([
+      this.kycProfiles.deleteMany({ userId: id }).exec(),
+      this.kycDocuments.deleteMany({ userId: id }).exec(),
+      this.verificationRequests.deleteMany({ userId: id }).exec(),
+      this.notifications.deleteMany({ userId: id }).exec(),
+    ]);
+    await this.users.deleteOne({ _id: id }).exec();
+    return { source: 'mongodb', success: true, permanentlyDeleted: true, femoId: user.femoId };
   }
 
   @Get('personnel/next-credentials')
