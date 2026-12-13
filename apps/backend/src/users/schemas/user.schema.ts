@@ -168,10 +168,13 @@ export class User {
     @Prop({ default: false })
     isPhoneVerified: boolean;
 
+    @Prop({ type: Object, default: null })
+    accountRestriction: Record<string, any>;
+
     @Prop({ type: [String], default: ['user'] })
     roles: string[]; // 'user', 'admin', 'creator', 'vip'
 
-    @Prop({ default: 'active', enum: ['active', 'suspended', 'deleted'] })
+    @Prop({ default: 'active', enum: ['active', 'banned', 'suspended', 'blocked', 'deleted'] })
     status: string;
 
     @Prop({ type: [{ deviceId: String, name: String, lastActive: Date }], default: [] })
