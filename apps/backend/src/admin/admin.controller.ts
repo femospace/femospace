@@ -114,7 +114,12 @@ export class AdminController {
   // Creates one detailed in-app notification for every individual Admin-edited profile field.
   private async notifyManagedUserOfChanges(userId: string, before: any, after: any, fields: string[]) {
     const tracked: Array<{ path: string; label: string }> = [
-      { path: 'email', label: 'Email address' },\n      { path: 'femoMail', label: 'Femo Mail' },\n      { path: 'femoId', label: 'Femo ID' },\n      { path: 'profile.firstName', label: 'First name' },\n      { path: 'profile.lastName', label: 'Last name' },\n      { path: 'username', label: 'Username' },
+      { path: 'email', label: 'Email address' },
+      { path: 'femoMail', label: 'Femo Mail' },
+      { path: 'femoId', label: 'Femo ID' },
+      { path: 'profile.firstName', label: 'First name' },
+      { path: 'profile.lastName', label: 'Last name' },
+      { path: 'username', label: 'Username' },
       { path: 'roles', label: 'Roles' },
       { path: 'vipExpiresAt', label: 'VIP expiry date' },
       { path: 'profile.city', label: 'City' },
