@@ -29,7 +29,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
       firstName: 'first name', lastName: 'last name', department: 'department', jobTitle: 'job title',
       salary: 'salary', serviceNumber: 'service number', avatarUrl: 'profile image', notes: 'notes',
     };
-    const readableFields = bodyKeys.map((key) => fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase());
+    const isManagedUserUpdate = method === 'PATCH' && /^\\/admin\\/users\\/[^/]+$/.test(path);\n    const explicitChanges = req.adminActivityDetails?.fieldChanges;\n    const readableFields = isManagedUserUpdate && Array.isArray(explicitChanges)\n      ? explicitChanges.map((change: any) => String(change.field))\n      : bodyKeys.map((key) => fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase());
     const safeValue = (value: any): string => {
       if (value === null || value === undefined || value === '') return '(empty)';
       if (typeof value === 'boolean') return value ? 'Yes' : 'No';
@@ -47,7 +47,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
     if (method === 'GET' && route.includes('/users')) activityDescription = searchPerformed ? 'Searched the FemoSpace user directory' : 'Viewed the FemoSpace user directory';
     else if (method === 'GET' && route.includes('/personnel')) activityDescription = 'Viewed staff records';
     else if (method === 'GET') activityDescription = 'Viewed ' + route.replace('/admin/', '').replace(/[\\/_-]+/g, ' ').trim();
-    else if (method === 'PATCH' && route.includes('/users/')) activityDescription = 'Updated FemoSpace user account' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
+    else if (method === 'PATCH' && route.includes('/users/')) activityDescription = isManagedUserUpdate && req.adminActivityDetails?.description ? req.adminActivityDetails.description : 'Updated FemoSpace user account' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
     else if (method === 'PATCH' && route.includes('/personnel/')) activityDescription = 'Updated employee profile' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
     else if (method === 'DELETE' && route.includes('/users/')) activityDescription = 'Deleted a FemoSpace user account';
     else if (method === 'DELETE' && route.includes('/personnel/')) activityDescription = 'Deleted an employee record';
@@ -82,7 +82,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
       void this.audit.log({
         action,
         category: 'ADMIN_ACTIVITY',
-        metadata: { ...metadata, completedAt: new Date().toISOString(), httpStatus: Number(res.statusCode || 200) },
+        metadata: { ...metadata, ...(req.adminActivityDetails || {}), completedAt: new Date().toISOString(), httpStatus: Number(res.statusCode || 200) },
         status: Number(res.statusCode || 200) >= 400 ? 'FAILURE' : 'SUCCESS',
         ipAddress: String(req.ip || ''),
         userAgent: String(req.headers?.['user-agent'] || ''),
