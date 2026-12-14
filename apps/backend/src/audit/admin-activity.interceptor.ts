@@ -32,8 +32,29 @@ export class AdminActivityInterceptor implements NestInterceptor {
       submittedFieldNames: bodyKeys,
       targetRecordId: String(params.id || params.userId || params.staffId || ''),
       taskSource: method === 'PATCH' && path.endsWith('/claim') ? 'SELF_SELECTED' : (req.body?.taskSource === 'EMERGENCY' || req.query?.emergency === 'true' ? 'EMERGENCY' : 'AUTO_TRACKED'),
-      startedAt: startedAt.toISOString(),
+      activityDescription,\n      changeSummary: readableFields.length ? readableFields.join(', ') : '',\n      startedAt: startedAt.toISOString(),
     };
+    const fieldLabels: Record<string, string> = {
+      email: 'email address', username: 'username', femoMail: 'FemoMail', roles: 'roles',
+      isEmailVerified: 'email verification', isPhoneVerified: 'phone verification', isVip: 'VIP status',
+      vipExpiresAt: 'VIP expiry', isCreatorCertified: 'creator certification', profile: 'profile details',
+      phone: 'phone number', preferences: 'preferences', status: 'account status', isActive: 'active status',
+      firstName: 'first name', lastName: 'last name', department: 'department', jobTitle: 'job title',
+      salary: 'salary', serviceNumber: 'service number', avatarUrl: 'profile image', notes: 'notes',
+    };
+    const readableFields = bodyKeys.map((key) => fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase());
+    const route = path.toLowerCase();
+    let activityDescription = '';
+    if (method === 'GET' && route.includes('/users')) activityDescription = metadata.searchPerformed ? 'Searched the FemoSpace user directory' : 'Viewed the FemoSpace user directory';
+    else if (method === 'GET' && route.includes('/personnel')) activityDescription = 'Viewed staff records';
+    else if (method === 'GET') activityDescription = 'Viewed ' + route.replace(/^\\/admin\\//, '').replace(/[\\/_-]+/g, ' ').trim();
+    else if (method === 'PATCH' && route.includes('/users/')) activityDescription = 'Updated FemoSpace user account' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
+    else if (method === 'PATCH' && route.includes('/personnel/')) activityDescription = 'Updated employee profile' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
+    else if (method === 'DELETE' && route.includes('/users/')) activityDescription = 'Deleted a FemoSpace user account';
+    else if (method === 'DELETE' && route.includes('/personnel/')) activityDescription = 'Deleted an employee record';
+    else if (method === 'POST' && route.includes('/users')) activityDescription = 'Created a FemoSpace user account';
+    else if (method === 'POST' && route.includes('/tasks')) activityDescription = 'Created or changed a staff task';
+    else activityDescription = method + ' ' + path;
     const action = method === 'GET' ? (metadata.searchPerformed ? 'ADMIN_SEARCH' : 'ADMIN_VIEW') :
       method === 'DELETE' ? 'ADMIN_DELETE' : method === 'POST' ? 'ADMIN_CREATE_OR_ACTION' : 'ADMIN_UPDATE_OR_ACTION';
 
