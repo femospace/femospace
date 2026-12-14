@@ -482,11 +482,58 @@ export class AdminController {
         .lean().exec();
       if (!updated) throw new NotFoundException('User not found');
       const adminId = String(req.user?.adminId || req.user?.sub || req.user?.userId || 'admin');
+      const trackedPaths: Array<{ path: string; label: string }> = [
+        { path: 'email', label: 'Email address' }, { path: 'username', label: 'Username' },
+        { path: 'femoMail', label: 'FemoMail' }, { path: 'roles', label: 'Roles' },
+        { path: 'isEmailVerified', label: 'Email verification' }, { path: 'isPhoneVerified', label: 'Phone verification' },
+        { path: 'isVip', label: 'VIP status' }, { path: 'vipExpiresAt', label: 'VIP expiry' },
+        { path: 'isCreatorCertified', label: 'Creator certification' }, { path: 'isOnboardingCompleted', label: 'Onboarding completed' },
+        { path: 'termsAccepted', label: 'Terms accepted' }, { path: 'privacyAccepted', label: 'Privacy accepted' },
+        { path: 'profile.firstName', label: 'First name' }, { path: 'profile.lastName', label: 'Last name' },
+        { path: 'profile.bio', label: 'Bio' }, { path: 'profile.city', label: 'City' }, { path: 'profile.country', label: 'Country' },
+        { path: 'profile.gender', label: 'Gender' }, { path: 'profile.birthday', label: 'Birthday' },
+        { path: 'profile.avatarUrl', label: 'Profile image' }, { path: 'profile.coverImage', label: 'Cover image' },
+        { path: 'profile.skills', label: 'Skills' }, { path: 'profile.socials', label: 'Social links' },
+        { path: 'phone.countryCode', label: 'Phone country code' }, { path: 'phone.number', label: 'Phone number' },
+        { path: 'phone.verified', label: 'Phone verified flag' },
+        { path: 'preferences.languageCode', label: 'Language' }, { path: 'preferences.theme', label: 'Theme' },
+        { path: 'preferences.emailNotifications', label: 'Email notifications' }, { path: 'preferences.pushNotifications', label: 'Push notifications' },
+      ];
+      const readPath = (source: any, path: string) => path.split('.').reduce((value, key) => value?.[key], source);
+      const serialize = (value: any): string => {
+        if (value === undefined || value === null || value === '') return '(empty)';
+        if (value instanceof Date) return value.toISOString();
+        if (Array.isArray(value)) return JSON.stringify(value);
+        if (typeof value === 'object') return JSON.stringify(value);
+        if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+        return String(value);
+      };
+      const changed = trackedPaths.filter(({ path }) => serialize(readPath(current, path)) !== serialize(readPath(updated, path)));
+      const fieldChanges = changed.map(({ path, label }) => ({
+        field: label,
+        previousValue: serialize(readPath(current, path)),
+        newValue: serialize(readPath(updated, path)),
+        operation: 'changed',
+      }));
+      const actorName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'Admin';
+      const targetName = [updated.profile?.firstName, updated.profile?.lastName].filter(Boolean).join(' ') || updated.username || 'FemoSpace user';
+      req.adminActivityDetails = {
+        activityDescription: fieldChanges.length
+          ? 'Changed ' + fieldChanges.map((item) => item.field).join(', ') + ' for user ' + targetName
+          : 'Submitted user profile update; no stored values changed',
+        changeSummary: fieldChanges.map((item) => item.field).join(', '),
+        fieldChanges,
+        changedFieldCount: fieldChanges.length,
+        targetRecordId: id,
+        targetUserName: targetName,
+        actorName,
+        actorRole: String(req.user?.adminRole || 'ADMIN'),
+      };
       await this.audit.log({
         userId: id,
         action: 'ADMIN_USER_PROFILE_UPDATED',
         category: 'USER_MANAGEMENT',
-        metadata: { adminId, changedFields: Object.keys(update), changedAt: new Date().toISOString() },
+        metadata: { adminId, changedFields: fieldChanges.map((item) => item.field), changedAt: new Date().toISOString() },
         status: 'SUCCESS',
       });
       const changeNotice = await this.notifyManagedUserOfChanges(id, current, updated, Object.keys(update));
