@@ -128,6 +128,8 @@ export class VideosService {
                     lastName: profile.lastName || '',
                     avatarUrl: profile.avatarUrl || (creator as any)?.avatarUrl || '',
                     isVerified: Boolean((creator as any)?.isVerified),
+                    isVip: Boolean((creator as any)?.isVip && (!(creator as any)?.vipExpiresAt || new Date((creator as any).vipExpiresAt).getTime() > Date.now())),
+                    isCreatorCertified: Boolean((creator as any)?.isCreatorCertified),
                 },
                 likes: (video.likes || []).map((id: any) => String(id)),
                 isLiked: (video.likes || []).some((id: any) => String(id) === requesterId),
