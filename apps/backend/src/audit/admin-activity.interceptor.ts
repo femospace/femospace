@@ -29,7 +29,11 @@ export class AdminActivityInterceptor implements NestInterceptor {
       firstName: 'first name', lastName: 'last name', department: 'department', jobTitle: 'job title',
       salary: 'salary', serviceNumber: 'service number', avatarUrl: 'profile image', notes: 'notes',
     };
-    const isManagedUserUpdate = method === 'PATCH' && /^\\/admin\\/users\\/[^/]+$/.test(path);\n    const explicitChanges = req.adminActivityDetails?.fieldChanges;\n    const readableFields = isManagedUserUpdate && Array.isArray(explicitChanges)\n      ? explicitChanges.map((change: any) => String(change.field))\n      : bodyKeys.map((key) => fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase());
+    const isManagedUserUpdate = method === 'PATCH' && path.startsWith('/admin/users/') && path.split('/').length === 4;
+    const explicitChanges = req.adminActivityDetails?.fieldChanges;
+    const readableFields = isManagedUserUpdate && Array.isArray(explicitChanges)
+      ? explicitChanges.map((change: any) => String(change.field))
+      : bodyKeys.map((key) => fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase());
     const safeValue = (value: any): string => {
       if (value === null || value === undefined || value === '') return '(empty)';
       if (typeof value === 'boolean') return value ? 'Yes' : 'No';
@@ -38,7 +42,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
       if (typeof value === 'string' && value.startsWith('data:image/')) return '[profile image uploaded]';
       return String(value).slice(0, 240);
     };
-    const fieldChanges = Object.entries(req.body || {})
+    const fieldChanges = isManagedUserUpdate && Array.isArray(explicitChanges) ? explicitChanges : Object.entries(req.body || {})
       .filter(([key]) => !/password|secret|token|code|otp|authorization|avatarurl/i.test(key))
       .map(([key, value]) => ({ field: fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase(), newValue: safeValue(value) }));
 
@@ -47,7 +51,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
     if (method === 'GET' && route.includes('/users')) activityDescription = searchPerformed ? 'Searched the FemoSpace user directory' : 'Viewed the FemoSpace user directory';
     else if (method === 'GET' && route.includes('/personnel')) activityDescription = 'Viewed staff records';
     else if (method === 'GET') activityDescription = 'Viewed ' + route.replace('/admin/', '').replace(/[\\/_-]+/g, ' ').trim();
-    else if (method === 'PATCH' && route.includes('/users/')) activityDescription = isManagedUserUpdate && req.adminActivityDetails?.description ? req.adminActivityDetails.description : 'Updated FemoSpace user account' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
+    else if (method === 'PATCH' && route.includes('/users/')) activityDescription = isManagedUserUpdate && req.adminActivityDetails?.activityDescription ? req.adminActivityDetails.activityDescription : 'Updated FemoSpace user account' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
     else if (method === 'PATCH' && route.includes('/personnel/')) activityDescription = 'Updated employee profile' + (readableFields.length ? ': ' + readableFields.join(', ') : '');
     else if (method === 'DELETE' && route.includes('/users/')) activityDescription = 'Deleted a FemoSpace user account';
     else if (method === 'DELETE' && route.includes('/personnel/')) activityDescription = 'Deleted an employee record';
