@@ -30,6 +30,18 @@ export class AdminActivityInterceptor implements NestInterceptor {
       salary: 'salary', serviceNumber: 'service number', avatarUrl: 'profile image', notes: 'notes',
     };
     const readableFields = bodyKeys.map((key) => fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase());
+    const safeValue = (value: any): string => {
+      if (value === null || value === undefined || value === '') return '(empty)';
+      if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+      if (Array.isArray(value)) return value.map((item) => typeof item === 'object' ? JSON.stringify(item) : String(item)).join(', ').slice(0, 240);
+      if (typeof value === 'object') return Object.entries(value).map(([k, v]) => k + ': ' + safeValue(v)).join('; ').slice(0, 300);
+      if (typeof value === 'string' && value.startsWith('data:image/')) return '[profile image uploaded]';
+      return String(value).slice(0, 240);
+    };
+    const fieldChanges = Object.entries(req.body || {})
+      .filter(([key]) => !/password|secret|token|code|otp|authorization|avatarurl/i.test(key))
+      .map(([key, value]) => ({ field: fieldLabels[key] || key.replace(/([A-Z])/g, ' $1').toLowerCase(), newValue: safeValue(value) }));
+
     const route = path.toLowerCase();
     let activityDescription = '';
     if (method === 'GET' && route.includes('/users')) activityDescription = searchPerformed ? 'Searched the FemoSpace user directory' : 'Viewed the FemoSpace user directory';
@@ -51,7 +63,7 @@ export class AdminActivityInterceptor implements NestInterceptor {
       method,
       endpoint: path,
       activityDescription,
-      changeSummary: readableFields.join(', '),
+      changeSummary: readableFields.join(', '),\n      fieldChanges,\n      changeMethod: method + ' ' + path,
       queryKeys,
       searchPerformed,
       searchTermLength: searchTerm.length,
