@@ -1010,3 +1010,87 @@ export class AdminController {
   }
 
 }
+  @Post('users/:id/verification-contact')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async sendVerificationContact(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user id');
+    const user = await this.users.findById(id).select('username email femoMail femoId profile.firstName profile.lastName').lean().exec();
+    if (!user) throw new NotFoundException('User not found');
+    const messageText = String(body?.message || '').trim();
+    const sendChat = body?.sendChat !== false;
+    const sendNotification = body?.sendNotification !== false;
+    if (!messageText || messageText.length > 5000) throw new BadRequestException('Enter a message up to 5,000 characters');
+    if (!sendChat && !sendNotification) throw new BadRequestException('Choose chat message, notification, or both');
+    const userObjectId = new Types.ObjectId(id);
+    const now = new Date();
+    const officialName = 'FemoSpace Account Center';
+    const officialAvatar = 'https://femospace.space/favicon.ico';
+    let chatId: string | null = null;
+    let chatMessageId: string | null = null;
+    if (sendChat) {
+      const chats = this.connection.collection('chats');
+      let chat: any = await chats.findOne({
+        type: 'support',
+        participants: userObjectId,
+        name: officialName,
+        'supportMeta.createdFrom': 'verification-hub',
+      });
+      if (!chat) {
+        const created = await chats.insertOne({
+          participants: [userObjectId],
+          type: 'support',
+          name: officialName,
+          avatar: officialAvatar,
+          description: 'Official FemoSpace verification support conversation',
+          admins: [],
+          supportMeta: { isSupport: true, status: 'open', createdFrom: 'verification-hub' },
+          unreadCounts: { [id]: 0 },
+          createdAt: now,
+          updatedAt: now,
+        });
+        chat = await chats.findOne({ _id: created.insertedId });
+      }
+      chatId = String(chat._id);
+      const messages = this.connection.collection('messages');
+      const inserted = await messages.insertOne({
+        chatId,
+        senderId: 'femospace-account-center',
+        content: messageText,
+        type: 'text',
+        metadata: { senderName: officialName, senderAvatarUrl: officialAvatar, officialAccount: true, senderRole: 'OFFICIAL_ACCOUNT' },
+        status: 'sent',
+        reactions: [],
+        hiddenFor: [],
+        seenBy: [],
+        starredBy: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      chatMessageId = String(inserted.insertedId);
+      await chats.updateOne({ _id: chat._id }, {
+        $set: { lastMessage: { text: messageText.slice(0, 160), senderId: 'femospace-account-center', type: 'text', createdAt: now }, updatedAt: now },
+        $inc: { [`unreadCounts.${id}`]: 1 },
+      });
+    }
+    let notificationId: string | null = null;
+    if (sendNotification) {
+      const notice: any = await this.notifications.create({
+        userId: id,
+        type: 'verification_hub_message',
+        category: 'system',
+        title: 'Message from FemoSpace Account Center',
+        message: messageText,
+        senderName: officialName,
+        senderAvatarUrl: officialAvatar,
+        entityType: 'verification',
+        entityId: id,
+        priority: 'high',
+        deliveryChannels: ['in-app'],
+        isRead: false,
+      });
+      notificationId = notice?._id ? String(notice._id) : null;
+    }
+    return { success: true, chatId, chatMessageId, notificationId, sentChat: !!sendChat, sentNotification: !!sendNotification };
+  }
+
