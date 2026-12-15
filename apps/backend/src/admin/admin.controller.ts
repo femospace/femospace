@@ -775,13 +775,18 @@ export class AdminController {
       PHONE: 'The FemoSpace team has requested you to verify the phone number registered to your account. Sign in and complete phone verification using the code sent to your phone.',
       KYC: 'The FemoSpace team has requested identity (KYC) verification for your account. Sign in to FemoSpace and submit the requested identity information and documents.',
     };
-    const emailDelivery = await this.sendVerificationEmail(
-      user.email,
-      labels[verificationType],
-      emailMessage[verificationType],
-      verificationType === 'KYC' ? 'https://femospace.space/monetization/kyc' : `https://femospace.space/verify/contact?type=${verificationType.toLowerCase()}`,
-      { name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username, femoId: String(user.femoId ?? 'Not assigned'), femoMail: user.femoMail || 'Not assigned', username: user.username },
-    );
+    let emailDelivery: any = { sent: false, skipped: true };
+    try {
+      emailDelivery = await this.sendVerificationEmail(
+        user.email,
+        labels[verificationType],
+        emailMessage[verificationType],
+        verificationType === 'KYC' ? 'https://femospace.space/monetization/kyc' : `https://femospace.space/verify/contact?type=${verificationType.toLowerCase()}`,
+        { name: [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username, femoId: String(user.femoId ?? 'Not assigned'), femoMail: user.femoMail || 'Not assigned', username: user.username },
+      );
+    } catch (error: any) {
+      emailDelivery = { sent: false, error: String(error?.message || 'Email delivery failed') };
+    }
     await this.notifications.create({
       userId: String(user._id),
       type: `${verificationType.toLowerCase()}_verification_requested`,
@@ -1007,6 +1012,73 @@ export class AdminController {
       status: 'SUCCESS',
     });
     return { success: true, deletedTaskId: id };
+  }
+
+  @Patch('users/:id/verification-review')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async reviewUserVerification(@Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid user id');
+    const verificationType = String(body?.verificationType || '').toUpperCase();
+    const decision = String(body?.decision || '').toUpperCase();
+    if (!['EMAIL', 'PHONE', 'KYC'].includes(verificationType)) throw new BadRequestException('Choose EMAIL, PHONE or KYC verification');
+    if (!['APPROVE', 'REJECT'].includes(decision)) throw new BadRequestException('Decision must be APPROVE or REJECT');
+    const user = await this.users.findById(id).select('username email femoMail femoId isEmailVerified isPhoneVerified phone profile.firstName profile.lastName').exec();
+    if (!user) throw new NotFoundException('User not found');
+    const adminId = String(req.user?.adminId || req.user?.sub || 'admin');
+    const adminName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
+    const now = new Date();
+    const approved = decision === 'APPROVE';
+    const request: any = await this.verificationRequests.findOne({ userId: user._id, verificationType, status: 'PENDING' }).sort({ createdAt: -1 }).exec();
+    if (!request && verificationType !== 'KYC') throw new NotFoundException('No pending verification request found for this method');
+    if (verificationType === 'EMAIL') {
+      await this.users.updateOne({ _id: user._id }, { $set: { isEmailVerified: approved } }).exec();
+    } else if (verificationType === 'PHONE') {
+      if (approved && !user.phone?.number) throw new BadRequestException('User has no phone number to verify');
+      await this.users.updateOne({ _id: user._id }, { $set: { isPhoneVerified: approved, 'phone.verified': approved } }).exec();
+    } else {
+      if (approved) {
+        const docs: any[] = await this.kycDocuments.find({ userId: user._id }).select('type').lean().exec();
+        const hasPassport = docs.some((doc: any) => doc.type === 'PASSPORT');
+        const hasDriverFront = docs.some((doc: any) => doc.type === 'DRIVING_LICENSE_FRONT');
+        const hasDriverBack = docs.some((doc: any) => doc.type === 'DRIVING_LICENSE_BACK');
+        const hasNicFront = docs.some((doc: any) => doc.type === 'NIC_FRONT');
+        const hasNicBack = docs.some((doc: any) => doc.type === 'NIC_BACK');
+        const hasIdentity = hasPassport || (hasDriverFront && hasDriverBack) || (hasNicFront && hasNicBack);
+        const hasSelfie = docs.some((doc: any) => doc.type === 'SELFIE');
+        if (!hasIdentity || !hasSelfie) throw new BadRequestException('KYC approval requires a complete identity document and selfie');
+      }
+      await this.kycProfiles.findOneAndUpdate(
+        { userId: user._id },
+        { $set: { status: approved ? 'APPROVED' : 'REJECTED', reviewedBy: adminId, approvedAt: approved ? now : null, rejectionReason: approved ? '' : String(body?.reason || 'Rejected by FemoSpace Admin').trim() } },
+        { new: true, upsert: !approved, setDefaultsOnInsert: true } as any,
+      ).exec();
+    }
+    if (request) {
+      await this.verificationRequests.updateOne(
+        { _id: request._id },
+        { $set: { status: approved ? 'VERIFIED' : 'REJECTED', reviewedBy: adminId, reviewedAt: now, reason: String(body?.reason || '').trim() } },
+      ).exec();
+    }
+    const label = verificationType === 'EMAIL' ? 'Email' : verificationType === 'PHONE' ? 'Phone' : 'KYC';
+    const title = label + ' verification ' + (approved ? 'approved' : 'rejected');
+    const notice: any = await this.notifications.create({
+      userId: String(user._id),
+      type: verificationType.toLowerCase() + '_verification_' + (approved ? 'approved' : 'rejected'),
+      category: 'system',
+      title: title,
+      message: approved ? 'Your ' + label + ' verification has been approved by ' + adminName + '.' : 'Your ' + label + ' verification was rejected. Reason: ' + String(body?.reason || 'Please contact FemoSpace Account Center.'),
+      senderId: 'femospace-account-center',
+      senderName: 'FemoSpace Account Center',
+      senderAvatarUrl: 'https://femospace.space/favicon.ico',
+      entityType: 'verification',
+      entityId: String(request?._id || user._id),
+      priority: 'high',
+      deliveryChannels: ['in-app'],
+      isRead: false,
+    });
+    await this.audit.log({ userId: String(user._id), action: 'VERIFICATION_' + verificationType + '_' + decision, category: 'VERIFICATION', metadata: { adminId, adminName, reason: String(body?.reason || '') }, status: approved ? 'SUCCESS' : 'WARNING' });
+    return { success: true, verificationType, decision, status: approved ? (verificationType === 'KYC' ? 'APPROVED' : 'VERIFIED') : 'REJECTED', notificationCreated: !!notice?._id, notificationId: notice?._id ? String(notice._id) : null };
   }
 
   @Post('users/:id/verification-contact')
