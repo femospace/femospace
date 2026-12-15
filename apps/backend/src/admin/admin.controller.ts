@@ -1009,7 +1009,6 @@ export class AdminController {
     return { success: true, deletedTaskId: id };
   }
 
-}
   @Post('users/:id/verification-contact')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
@@ -1093,4 +1092,4 @@ export class AdminController {
     }
     return { success: true, chatId, chatMessageId, notificationId, sentChat: !!sendChat, sentNotification: !!sendNotification };
   }
-
+}
