@@ -1038,7 +1038,7 @@ export class AdminController {
       await this.users.updateOne({ _id: user._id }, { $set: { isPhoneVerified: approved, 'phone.verified': approved } }).exec();
     } else {
       if (approved) {
-        const docs: any[] = await this.kycDocuments.find({ userId: user._id }).select('type').lean().exec();
+        const docs: any[] = await this.kycDocuments.find({ userId: String(user._id) }).select('type').lean().exec();
         const hasPassport = docs.some((doc: any) => doc.type === 'PASSPORT');
         const hasDriverFront = docs.some((doc: any) => doc.type === 'DRIVING_LICENSE_FRONT');
         const hasDriverBack = docs.some((doc: any) => doc.type === 'DRIVING_LICENSE_BACK');
@@ -1049,7 +1049,7 @@ export class AdminController {
         if (!hasIdentity || !hasSelfie) throw new BadRequestException('KYC approval requires a complete identity document and selfie');
       }
       await this.kycProfiles.findOneAndUpdate(
-        { userId: user._id },
+        { userId: String(user._id) },
         { $set: { status: approved ? 'APPROVED' : 'REJECTED', reviewedBy: adminId, approvedAt: approved ? now : null, rejectionReason: approved ? '' : String(body?.reason || 'Rejected by FemoSpace Admin').trim() } },
         { new: true, upsert: !approved, setDefaultsOnInsert: true } as any,
       ).exec();
