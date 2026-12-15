@@ -720,12 +720,31 @@ export class AdminController {
       .populate('userId', 'username email femoMail femoId phone isEmailVerified isPhoneVerified profile.firstName profile.lastName')
       .sort({ createdAt: -1 }).limit(500).lean().exec();
     const [kycProfiles, kycDocuments] = await Promise.all([
-      this.kycProfiles.find().populate('userId', 'username email femoMail femoId phone profile.firstName profile.lastName').sort({ updatedAt: -1 }).limit(500).lean().exec(),
-      this.kycDocuments.aggregate([
-        { $group: { _id: '$userId', documents: { $push: { _id: '$_id', type: '$type', status: '$status', uploadedAt: '$uploadedAt', originalName: '$originalName', mimeType: '$mimeType' } } } }
-      ]).exec(),
+      this.kycProfiles.find()
+        .populate('userId', 'username email femoMail femoId phone profile.firstName profile.lastName')
+        .sort({ updatedAt: -1 }).limit(500).lean().exec(),
+      // Query document metadata directly rather than relying on aggregation/grouping.
+      // This handles both ObjectId and legacy string userId records consistently.
+      this.kycDocuments.find()
+        .select('userId type status uploadedAt originalName mimeType storageProvider')
+        .sort({ uploadedAt: -1 }).limit(3000).lean().exec(),
     ]);
-    const docsByUser = new Map(kycDocuments.map((entry: any) => [String(entry._id), entry.documents]));
+    const docsByUser = new Map<string, any[]>();
+    for (const doc of kycDocuments as any[]) {
+      const key = String(doc.userId?._id || doc.userId || '');
+      if (!key) continue;
+      const list = docsByUser.get(key) || [];
+      list.push({
+        _id: String(doc._id),
+        type: doc.type,
+        status: doc.status,
+        uploadedAt: doc.uploadedAt,
+        originalName: doc.originalName,
+        mimeType: doc.mimeType,
+        storageProvider: doc.storageProvider || 'LEGACY',
+      });
+      docsByUser.set(key, list);
+    }
     return {
       source: 'mongodb',
       requests,
