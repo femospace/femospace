@@ -145,7 +145,21 @@ export class KycService {
         if (!document.fileDataEncrypted) {
             throw new NotFoundException('This legacy KYC file is not stored in MongoDB. Please ask the user to upload it again.');
         }
-        const encrypted = Buffer.from(document.fileDataEncrypted.buffer || document.fileDataEncrypted);
+        const stored: any = document.fileDataEncrypted;
+        // Mongoose may return a Node Buffer or a BSON Binary. Never use Buffer.buffer
+        // directly: it exposes the whole pooled ArrayBuffer, not the Buffer's byte range.
+        let encrypted: Buffer;
+        if (Buffer.isBuffer(stored)) {
+            encrypted = Buffer.from(stored);
+        } else if (stored && typeof stored.value === 'function') {
+            encrypted = Buffer.from(stored.value(true));
+        } else if (stored && stored.buffer && Buffer.isBuffer(stored.buffer)) {
+            encrypted = Buffer.from(stored.buffer);
+        } else if (stored instanceof Uint8Array) {
+            encrypted = Buffer.from(stored);
+        } else {
+            throw new ServiceUnavailableException('Stored KYC document bytes could not be read from MongoDB');
+        }
         const buffer = this.decrypt(encrypted);
         if (document.contentHash && createHash('sha256').update(buffer).digest('hex') !== document.contentHash) {
             throw new ServiceUnavailableException('Stored KYC document integrity check failed');
