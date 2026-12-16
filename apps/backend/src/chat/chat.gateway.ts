@@ -185,7 +185,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.server.to(data.chatId).emit('new_message', message);
 
 
-        if (chat && ['support', 'account-center'].includes(chat.type) && (!chat.supportMeta?.assignedAdminId || chat.supportMeta?.liveAgentState === 'resolved')) {
+        if (chat && ['support', 'account-center'].includes(chat.type)) {
+            console.info('[SupportChat] Incoming message routing', {
+                chatId: data.chatId,
+                chatType: chat.type,
+                userId: senderId,
+                messageType: data.type || 'text',
+                liveAgentState: chat.supportMeta?.liveAgentState || 'none',
+                hasAssignedAdmin: Boolean(chat.supportMeta?.assignedAdminId),
+            });
             const userText = String(data.content || '').trim();
             const normalizedText = userText.toLowerCase();
             const sinhala = /[\u0D80-\u0DFF]/.test(userText);
@@ -253,6 +261,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 }
             } else if (isQueuedOrAssigned) {
                 // Suppress AI fallback while a live agent request is queued or assigned.
+                console.info('[SupportChat] AI reply intentionally paused for live-agent handoff:', data.chatId);
             } else if (isLiveAgentRequest) {
                 const updated = await this.chatModel.findOneAndUpdate(
                     { _id: data.chatId, 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] } },
@@ -313,6 +322,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 // always persist and deliver a safe fallback if a provider or service call fails.
                 setTimeout(async () => {
                     try {
+                        console.info('[SupportChat] Starting sequential AI response:', data.chatId);
                         // The ChatService tries Gemini -> Groq -> OpenRouter sequentially.
                         // Do not race it with a shorter timeout: that would emit a second
                         // fallback while a later provider is still generating its answer.
