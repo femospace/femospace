@@ -119,7 +119,7 @@ export class SupportAdminController {
       type: 'support',
       'supportMeta.isSupport': true,
       'supportMeta.liveAgentState': { $in: ['queued', 'assigned'] },
-    }).sort({ updatedAt: -1 }).limit(100).populate('participants', 'username profile.firstName profile.lastName profile.avatarUrl femoId').lean().exec();
+    }).sort({ updatedAt: -1 }).limit(100).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
   }
 
   @Post(':chatId/accept')
