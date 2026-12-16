@@ -17,6 +17,15 @@ export class Chat {
         status: "open" | "pending" | "resolved";
         assignedAdminId?: string;
         createdFrom: "contact-us" | "help-center" | string;
+        liveAgentRequestCount?: number;
+        liveAgentTopic?: string;
+        liveAgentRequestedAt?: Date;
+        liveAgentState?: 'awaiting_consent' | 'queued' | 'assigned' | 'consent_declined' | 'resolved';
+        liveAgentConsent?: boolean;
+        liveAgentConsentAt?: Date;
+        assignedAt?: Date;
+        resolvedAt?: Date;
+        resolvedBy?: string;
     };
 
     @Prop()
