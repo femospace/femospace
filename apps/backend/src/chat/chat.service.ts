@@ -332,14 +332,20 @@ export class ChatService implements OnModuleInit {
                 : null;
             const senderName = [sender?.profile?.firstName, sender?.profile?.lastName].filter(Boolean).join(' ') || sender?.username || 'Femo Space member';
             const preview = type === 'text' ? String(content || '').slice(0, 100) : `Sent a ${type}`;
-            await this.notificationsService.createMany(Object.keys(unreadIncrement).map(path => {
-                const recipientId = path.replace('unreadCounts.', '');
-                return {
-                    userId: recipientId, type: 'message', category: 'social', title: 'New message',
-                    message: `${senderName}: ${preview}`, senderId, senderName, senderUsername: sender?.username,
-                    senderAvatarUrl: sender?.profile?.avatarUrl, entityType: 'chat', entityId: chatId, priority: 'medium' as const,
-                };
-            }));
+            try {
+                await this.notificationsService.createMany(Object.keys(unreadIncrement).map(path => {
+                    const recipientId = path.replace('unreadCounts.', '');
+                    return {
+                        userId: recipientId, type: 'message', category: 'social', title: 'New message',
+                        message: `${senderName}: ${preview}`, senderId, senderName, senderUsername: sender?.username,
+                        senderAvatarUrl: sender?.profile?.avatarUrl, entityType: 'chat', entityId: chatId, priority: 'medium' as const,
+                    };
+                }));
+            } catch (notificationError) {
+                // Chat delivery and Live Agent routing must not depend on the optional
+                // notification subsystem being available.
+                console.error('[Chat] Message persisted; notification fan-out failed:', notificationError);
+            }
         }
 
         return message;
