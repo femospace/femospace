@@ -104,6 +104,16 @@ export class ChatController {
         return this.chatService.createSupportChat(req.user.userId || req.user.id || req.user.sub);
     }
 
+    @Post('support/live-request')
+    @ApiOperation({ summary: 'Request a human FemoSpace Support agent' })
+    async requestLiveSupport(@Request() req: any, @Body() body: { topic: string; chatId?: string }) {
+        return this.chatService.requestLiveSupport(
+            req.user.userId || req.user.id || req.user.sub,
+            body.topic,
+            body.chatId,
+        );
+    }
+
     @Post('group')
     @ApiOperation({ summary: 'Create a group chat' })
     async createGroup(@Request() req: any, @Body() body: { name: string, participants: string[], description?: string }) {
