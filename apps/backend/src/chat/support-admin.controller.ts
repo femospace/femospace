@@ -24,7 +24,7 @@ export class SupportAdminController {
 
   private admin(req: any): string {
     const role = String(req.user?.adminRole || '');
-    const id = String(req.user?.sub || req.user?.adminId || '');
+    const id = String(req.user?.userId || req.user?.sub || req.user?.adminId || '');
     if (!SUPPORT_ROLES.has(role) || !Types.ObjectId.isValid(id)) {
       throw new ForbiddenException('An authorized FemoSpace support administrator is required');
     }
