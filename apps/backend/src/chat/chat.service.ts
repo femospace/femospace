@@ -209,13 +209,16 @@ export class ChatService implements OnModuleInit {
     }
 
     async handleSupportAIResponse(chatId: string, content: string) {
-        const chat = await this.chatModel.findOne({ _id: chatId, type: 'support' }).select('_id supportMeta').exec();
+        const chat = await this.chatModel.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] } }).select('_id supportMeta type').exec();
         if (!chat) throw new NotFoundException('Support conversation not found');
 
         const containsSinhala = /[\u0D80-\u0DFF]/.test(content);
+        const containsTamil = /[\u0B80-\u0BFF]/.test(content);
         const languageInstruction = containsSinhala
             ? 'The user is writing in Sinhala. You MUST reply entirely in natural, clear Sinhala. Do not use Indonesian, Malay, or English unless the user explicitly requests translation or uses those languages.'
-            : 'Reply in the same language as the user message. Do not guess a different language.';
+            : containsTamil
+                ? 'The user is writing in Tamil. Reply entirely in natural, clear Tamil.'
+                : 'Reply in the same language as the user message. Do not guess a different language.';
         const systemPrompt = [
             'You are FemoSpace Support, the official customer-support assistant for FemoSpace.',
             'Answer clearly, politely and accurately. Do not claim to have performed account actions, payments, verification, refunds, or admin changes.',
@@ -242,52 +245,15 @@ export class ChatService implements OnModuleInit {
         }
 
         if (!answer) {
-            const groqKey = this.configService.get<string>('GROQ_API_KEY');
-            if (groqKey) {
-                try {
-                    const groq = new OpenAI({ apiKey: groqKey, baseURL: 'https://api.groq.com/openai/v1', timeout: 20000 });
-                    const completion = await groq.chat.completions.create({
-                        model: 'llama-3.3-70b-versatile',
-                        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content }],
-                        max_tokens: 700,
-                        temperature: 0.3,
-                    });
-                    answer = completion.choices[0]?.message?.content?.trim() || '';
-                } catch (error) {
-                    // Continue to the final configured provider.
-                }
-            }
+            answer = containsTamil
+                ? 'தற்போது தானியங்கி உதவியை வழங்க முடியவில்லை. தயவுசெய்து நேரடி ஆதரவு முகவரைக் கோரவும் அல்லது சிறிது நேரம் கழித்து மீண்டும் முயற்சிக்கவும்.'
+                : 'දැනට ස්වයංක්‍රීය සහාය ලබාගැනීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න, නැතහොත් ටික වේලාවකින් නැවත උත්සාහ කරන්න.';
         }
-
-        if (!answer) {
-            const openRouterKey = this.configService.get<string>('OPENROUTER_API_KEY');
-            if (openRouterKey) {
-                try {
-                    const openRouter = new OpenAI({
-                        apiKey: openRouterKey,
-                        baseURL: 'https://openrouter.ai/api/v1',
-                        timeout: 20000,
-                        defaultHeaders: { 'HTTP-Referer': 'https://femospace.space', 'X-Title': 'FemoSpace Support' },
-                    });
-                    const completion = await openRouter.chat.completions.create({
-                        model: 'openrouter/auto',
-                        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content }],
-                        max_tokens: 700,
-                        temperature: 0.3,
-                    });
-                    answer = completion.choices[0]?.message?.content?.trim() || '';
-                } catch (error) {
-                    // Use a safe service-unavailable message below.
-                }
-            }
-        }
-
-        if (!answer) {
-            answer = 'දැනට ස්වයංක්‍රීය සහාය ලබාගැනීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න, නැතහොත් ටික වේලාවකින් නැවත උත්සාහ කරන්න.';
-        }
-        // Do not send a non-Sinhala provider response to a Sinhala-speaking user.
+        // Keep provider replies in the user's language.
         if (containsSinhala && !/[\u0D80-\u0DFF]/.test(answer)) {
-            answer = 'ඔබගේ ප්‍රශ්නයට සිංහලෙන් පිළිතුරක් ලබාදීමට දැනට අපහසුයි. කරුණාකර ටික වේලාවකින් නැවත උත්සාහ කරන්න, නැතහොත් Live Support Agent සහාය ඉල්ලන්න.';
+            answer = 'ඔබගේ ප්‍රශ්නයට සිංහලෙන් පිළිතුරක් ලබාදීමට දැනට අපහසුයි. කරුණාකර Live Support Agent සහාය ඉල්ලන්න.';
+        } else if (containsTamil && !/[\u0B80-\u0BFF]/.test(answer)) {
+            answer = 'உங்கள் கேள்விக்கு தமிழில் பதிலளிக்க தற்போது முடியவில்லை. தயவுசெய்து நேரடி ஆதரவு முகவரைக் கோரவும்.';
         }
         return this.sendMessage('system_support_bot', chatId, answer, 'text');
     }
