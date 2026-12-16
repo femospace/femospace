@@ -5,6 +5,9 @@ import { Chat, ChatDocument, Message } from './schemas/chat.schema';
 import { AISession, AISessionDocument } from './schemas/ai-session.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { ConfigService } from '@nestjs/config';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import OpenAI from 'openai';
 
 @Injectable()
 export class ChatService implements OnModuleInit {
@@ -14,6 +17,7 @@ export class ChatService implements OnModuleInit {
         @InjectModel(AISession.name) private aiSessionModel: Model<AISessionDocument>,
         @InjectModel(User.name) private userModel: Model<UserDocument>,
         private notificationsService: NotificationsService,
+        private readonly configService: ConfigService,
     ) { }
 
     async onModuleInit() {
@@ -127,8 +131,79 @@ export class ChatService implements OnModuleInit {
     }
 
     async handleSupportAIResponse(chatId: string, content: string) {
-        const aiResponse = `I'm the Femo Support Assistant. You said: "${content}". A human admin will assist you shortly if needed.`;
-        return this.sendMessage('system_support_bot', chatId, aiResponse, 'text');
+        const chat = await this.chatModel.findOne({ _id: chatId, type: 'support' }).select('_id supportMeta').exec();
+        if (!chat) throw new NotFoundException('Support conversation not found');
+
+        const systemPrompt = [
+            'You are FemoSpace Support, the official customer-support assistant for FemoSpace.',
+            'Answer clearly, politely and accurately. Do not claim to have performed account actions, payments, verification, refunds, or admin changes.',
+            'If the question requires private account access, a payment investigation, identity verification, or a decision only staff can make, explain that and offer a human support agent.',
+            'Never ask for passwords, one-time codes, API keys, or full payment-card details.',
+            'If you do not know a FemoSpace-specific fact, say so rather than inventing policy.',
+            'Keep the answer concise and use the language of the user message.'
+        ].join(' ');
+
+        let answer = '';
+        const geminiKey = this.configService.get<string>('GEMINI_API_KEY');
+        if (geminiKey) {
+            try {
+                const genAI = new GoogleGenerativeAI(geminiKey);
+                const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+                const result = await model.generateContent({
+                    contents: [{ role: 'user', parts: [{ text: systemPrompt + '\\n\\nUser question: ' + content }] }],
+                    generationConfig: { maxOutputTokens: 700, temperature: 0.3 },
+                });
+                answer = result.response.text()?.trim() || '';
+            } catch (error) {
+                // Continue to the next configured provider; never expose provider errors to the user.
+            }
+        }
+
+        if (!answer) {
+            const groqKey = this.configService.get<string>('GROQ_API_KEY');
+            if (groqKey) {
+                try {
+                    const groq = new OpenAI({ apiKey: groqKey, baseURL: 'https://api.groq.com/openai/v1', timeout: 20000 });
+                    const completion = await groq.chat.completions.create({
+                        model: 'llama-3.3-70b-versatile',
+                        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content }],
+                        max_tokens: 700,
+                        temperature: 0.3,
+                    });
+                    answer = completion.choices[0]?.message?.content?.trim() || '';
+                } catch (error) {
+                    // Continue to the final configured provider.
+                }
+            }
+        }
+
+        if (!answer) {
+            const openRouterKey = this.configService.get<string>('OPENROUTER_API_KEY');
+            if (openRouterKey) {
+                try {
+                    const openRouter = new OpenAI({
+                        apiKey: openRouterKey,
+                        baseURL: 'https://openrouter.ai/api/v1',
+                        timeout: 20000,
+                        defaultHeaders: { 'HTTP-Referer': 'https://femospace.space', 'X-Title': 'FemoSpace Support' },
+                    });
+                    const completion = await openRouter.chat.completions.create({
+                        model: 'openrouter/auto',
+                        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content }],
+                        max_tokens: 700,
+                        temperature: 0.3,
+                    });
+                    answer = completion.choices[0]?.message?.content?.trim() || '';
+                } catch (error) {
+                    // Use a safe service-unavailable message below.
+                }
+            }
+        }
+
+        if (!answer) {
+            answer = 'දැනට ස්වයංක්‍රීය සහාය ලබාගැනීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න, නැතහොත් ටික වේලාවකින් නැවත උත්සාහ කරන්න.';
+        }
+        return this.sendMessage('system_support_bot', chatId, answer, 'text');
     }
 
     async markAsSeen(userId: string, chatId: string) {
