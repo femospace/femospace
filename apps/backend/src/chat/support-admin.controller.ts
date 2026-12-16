@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Model, Types, Connection } from 'mongoose';
+import { InjectConnection } from '@nestjs/mongoose';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Chat, ChatDocument, Message, MessageDocument } from './schemas/chat.schema';
 import { ChatGateway } from './chat.gateway';
@@ -14,6 +15,7 @@ export class SupportAdminController {
     @InjectModel(Chat.name) private readonly chats: Model<ChatDocument>,
     @InjectModel(Message.name) private readonly messages: Model<MessageDocument>,
     private readonly gateway: ChatGateway,
+    @InjectConnection() private readonly connection: Connection,
   ) {}
 
   private admin(req: any): string {
@@ -23,6 +25,19 @@ export class SupportAdminController {
       throw new ForbiddenException('An authorized FemoSpace support administrator is required');
     }
     return id;
+  }
+
+
+  @Post('presence')
+  async updatePresence(@Req() req: any, @Body() body: { online?: boolean }) {
+    const adminId = this.admin(req);
+    const online = body?.online !== false;
+    await this.connection.collection('support_presence').updateOne(
+      { adminId },
+      { $set: { adminId, online, lastSeenAt: new Date() } },
+      { upsert: true },
+    );
+    return { success: true, online };
   }
 
   @Get('requests')
