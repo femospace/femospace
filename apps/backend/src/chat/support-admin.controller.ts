@@ -44,7 +44,7 @@ export class SupportAdminController {
       { username: regex }, { email: regex }, { femoId: regex },
       { 'profile.firstName': regex }, { 'profile.lastName': regex },
       { femoMail: regex },
-    ] }).select('_id username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').limit(20).lean().exec();
+    ] } as any).select('_id username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').limit(20).lean().exec();
   }
 
   @Post('account-center/:userId')
