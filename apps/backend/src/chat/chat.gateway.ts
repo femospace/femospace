@@ -156,8 +156,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (chat && chat.type === 'support' && !chat.supportMeta?.assignedAdminId) {
             const currentUserMessageCount = await this.messageModel.countDocuments({ chatId: data.chatId, senderId });
             const userText = String(data.content || '');
-            const sinhala = /[\\u0D80-\\u0DFF]/.test(userText);
-            const tamil = /[\\u0B80-\\u0BFF]/.test(userText);
+            const sinhala = /[\u0D80-\u0DFF]/.test(userText);
+            const tamil = /[\u0B80-\u0BFF]/.test(userText);
             const isAwaitingTopic = chat.supportMeta?.liveAgentState === 'awaiting_topic';
 
             if (isAwaitingTopic) {
