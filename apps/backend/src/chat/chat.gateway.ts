@@ -261,15 +261,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 ).exec();
                 const requestCount = Number(updated?.supportMeta?.liveAgentRequestCount || 0);
                 if (requestCount >= 3) {
+                    const topicExpiresAt = new Date(Date.now() + 60_000);
                     await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
                         'supportMeta.liveAgentState': 'awaiting_topic',
                         'supportMeta.status': 'open',
-                        'supportMeta.liveAgentTopicExpiresAt': new Date(Date.now() + 60_000),
+                        'supportMeta.liveAgentTopicExpiresAt': topicExpiresAt,
                     } }).exec();
-                    const topicExpiresAt = new Date(Date.now() + 60_000);
-                    await this.chatModel.updateOne({ _id: data.chatId, 'supportMeta.liveAgentState': 'awaiting_topic' }, {
-                        $set: { 'supportMeta.liveAgentTopicExpiresAt': topicExpiresAt },
-                    }).exec();
                     this.scheduleLiveAgentTopicExpiry(data.chatId, topicExpiresAt);
                     const question = sinhala
                         ? 'ඔබට අවශ්‍ය සහාය කුමක්ද?'
