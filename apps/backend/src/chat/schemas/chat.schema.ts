@@ -22,6 +22,7 @@ export class Chat {
         liveAgentRequestCount?: number;
         liveAgentTopic?: string;
         liveAgentRequestedAt?: Date;
+        liveAgentTopicExpiresAt?: Date;
         liveAgentState?: 'awaiting_consent' | 'awaiting_topic' | 'queued' | 'assigned' | 'consent_declined' | 'resolved';
         liveAgentConsent?: boolean;
         liveAgentConsentAt?: Date;
