@@ -217,17 +217,24 @@ export class SupportAdminController {
     const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).exec();
     if (!chat) throw new NotFoundException('Support conversation not found');
     if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Only the assigned support agent can close this conversation');
-    if (chat.supportMeta?.liveAgentState === 'resolved' || chat.supportMeta?.status === 'resolved') throw new BadRequestException('This support conversation is already closed');
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
+    // Previous versions could mark the chat resolved before the final user-facing
+    // message/notification completed. Allow a retry on resolved chats and make it
+    // idempotent by checking the action-specific system message first.
+    const systemAction = action === 'submit' ? 'support-submitted' : 'support-rejected';
+    const existingActionMessage = await this.messages.findOne({ chatId, 'metadata.system': systemAction }).sort({ createdAt: -1 }).lean().exec();
+    if (existingActionMessage) {
+      return { success: true, chatId, status: 'resolved', resolution: action, message: existingActionMessage, alreadyCompleted: true };
+    }
     const user = Types.ObjectId.isValid(participantId) ? await this.users.findById(participantId).select('username profile.firstName').lean().exec() : null;
     const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\s+/)[0];
     const language = await this.getUserMessageLanguage(chatId, participantId);
     const content = this.getResolutionMessage(language, action, firstName);
-    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: action === 'submit' ? 'support-submitted' : 'support-rejected' }, status: 'sent', seenBy: [] });
+    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', resolution: action, resolvedAt: new Date(), resolvedBy: adminId } as any;
     await chat.save();
-    this.gateway.broadcastSupportMessage(chatId, message);
+    this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
     // Closing the conversation must not fail just because the optional push/in-app
     // notification provider is temporarily unavailable. The chat message itself is
     // persisted and broadcast above, so treat notification delivery as best-effort.
