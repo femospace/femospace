@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Chat, ChatDocument, Message, MessageDocument } from './schemas/chat.schema';
 import { ChatGateway } from './chat.gateway';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 const SUPPORT_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MANAGER_1', 'MANAGER_2', 'CEO', 'SUPPORT_AGENT']);
 
@@ -18,6 +19,7 @@ export class SupportAdminController {
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly gateway: ChatGateway,
     @InjectConnection() private readonly connection: Connection,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private admin(req: any): string {
@@ -82,6 +84,8 @@ export class SupportAdminController {
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
     if (chat) { chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any; await chat.save(); }
     this.gateway.broadcastSupportMessage(chatId, message);
+    const recipientId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
+    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Support reply', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
     return message;
   }
 
@@ -145,6 +149,8 @@ export class SupportAdminController {
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     await chat.save();
     this.gateway.broadcastSupportMessage(chatId, message);
+    const recipientId = chat?.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
+    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Account Center message', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Account Center', entityType: 'chat', entityId: chatId, priority: 'high' });
     return message;
   }
 
