@@ -31,8 +31,9 @@ export class SupportAdminController {
     const role = roleCandidates
       .map((value: unknown) => String(value || '').trim().toUpperCase().replace(/ /g, '_'))
       .find((value: string) => SUPPORT_ROLES.has(value)) || '';
-    const id = String(req.user?.userId || req.user?.adminId || req.user?.sub || req.user?.id || req.user?._id || '');
-    if (!role || !Types.ObjectId.isValid(id)) {
+    const id = String(req.user?.adminId || req.user?.userId || req.user?.sub || req.user?.id || req.user?._id || '');
+    const isSuperAdmin = role === 'SUPER_ADMIN' && id === 'femospace-super-admin';
+    if (!role || (!isSuperAdmin && !Types.ObjectId.isValid(id))) {
       throw new ForbiddenException('An authorized FemoSpace support administrator is required');
     }
     return id;
@@ -126,11 +127,32 @@ export class SupportAdminController {
     const adminId = this.admin(req);
     if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
     const chat = await this.chats.findOneAndUpdate(
-      { _id: chatId, type: 'support', 'supportMeta.isSupport': true, 'supportMeta.liveAgentState': { $in: ['queued', 'assigned'] } },
+      { _id: chatId, type: 'support', 'supportMeta.isSupport': true, 'supportMeta.liveAgentState': 'queued' },
       { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveAgentState': 'assigned', 'supportMeta.assignedAt': new Date() } },
       { new: true },
-    ).populate('participants', 'username profile.firstName profile.lastName profile.avatarUrl femoId').exec();
+    ).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').exec();
     if (!chat) throw new NotFoundException('Support request is no longer available');
+
+    const participant: any = (chat.participants as any[]).find((item: any) => String(item?._id || item) !== adminId) || (chat.participants as any[])[0];
+    const userId = String(participant?._id || participant || '');
+    const latestUserMessage = await this.messages.findOne({ chatId, senderId: userId }).sort({ createdAt: -1 }).lean().exec();
+    const text = String(latestUserMessage?.content || '');
+    const sinhala = /[\u0D80-\u0DFF]/.test(text);
+    const tamil = /[\u0B80-\u0BFF]/.test(text);
+    const adminFirstName = String(req.user?.firstName || 'Support').trim().split(/\s+/)[0];
+    const greeting = sinhala
+      ? `හායි ${String(participant?.profile?.firstName || participant?.username || 'මිතුරා').trim().split(/\\s+/)[0]} ආයුබෝවන්! FemoSpace Support වෙතින් මම ${adminFirstName}. ඔබට සහය අවශ්‍ය කුමක් සඳහාද?`
+      : tamil
+        ? `வணக்கம் ${String(participant?.profile?.firstName || participant?.username || 'நண்பரே').trim().split(/\\s+/)[0]}! FemoSpace Support குழுவிலிருந்து நான் ${adminFirstName}. உங்களுக்கு என்ன உதவி தேவை?`
+        : `Hi ${String(participant?.profile?.firstName || participant?.username || 'there').trim().split(/\\s+/)[0]}, welcome to FemoSpace Support. I'm ${adminFirstName} from the Support Team. What can I help you with?`;
+    const welcome = await this.messages.create({ chatId, senderId: adminId, content: greeting, type: 'text', metadata: { system: 'support-agent-joined' }, status: 'sent', seenBy: [] });
+    chat.lastMessage = { text: greeting, senderId: adminId, type: 'text', createdAt: new Date() } as any;
+    chat.supportMeta = { ...(chat.supportMeta as any), agentJoinedAt: new Date(), agentFirstName: adminFirstName } as any;
+    await chat.save();
+    this.gateway.broadcastSupportMessage(chatId, welcome);
+    if (userId && Types.ObjectId.isValid(userId)) {
+      await this.notifications.createNotification({ userId, type: 'message', category: 'system', title: 'FemoSpace Support agent joined', message: greeting, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+    }
     return chat;
   }
 
