@@ -104,6 +104,14 @@ export class ChatController {
         return this.chatService.createSupportChat(req.user.userId || req.user.id || req.user.sub);
     }
 
+    @Get('support/availability')
+    @ApiOperation({ summary: 'Get live support agent availability' })
+    async getSupportAvailability() {
+        const activeSince = new Date(Date.now() - 60_000);
+        const onlineAgents = await this.connection.collection('support_presence').countDocuments({ online: true, lastSeenAt: { $gte: activeSince } });
+        return { online: onlineAgents > 0, onlineAgents, checkedAt: new Date().toISOString() };
+    }
+
     @Post('support/live-request')
     @ApiOperation({ summary: 'Request a human FemoSpace Support agent' })
     async requestLiveSupport(@Request() req: any, @Body() body: { topic: string; chatId?: string }) {
