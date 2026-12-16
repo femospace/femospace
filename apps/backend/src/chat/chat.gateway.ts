@@ -31,6 +31,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         private readonly chatService: ChatService,
         private readonly jwtService: JwtService,
         @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+        @InjectModel(Chat.name) private readonly chatModel: Model<ChatDocument>,
+        @InjectModel(Message.name) private readonly messageModel: Model<MessageDocument>,
     ) { }
 
     async handleConnection(client: Socket) {
