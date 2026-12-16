@@ -87,7 +87,7 @@ export class SupportAdminController {
     if (chat) { chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any; await chat.save(); }
     this.gateway.broadcastSupportMessage(chatId, message);
     const recipientId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
-    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Support reply', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Account Center message', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Account Center', entityType: 'chat', entityId: chatId, priority: 'high' });
     return message;
   }
 
@@ -152,7 +152,7 @@ export class SupportAdminController {
     await chat.save();
     this.gateway.broadcastSupportMessage(chatId, message);
     const recipientId = chat?.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
-    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Account Center message', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Account Center', entityType: 'chat', entityId: chatId, priority: 'high' });
+    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Support reply', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
     return message;
   }
 
