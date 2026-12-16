@@ -237,7 +237,7 @@ export class ChatService implements OnModuleInit {
         const geminiKey = this.configService.get<string>('GEMINI_API_KEY');
         if (geminiKey) {
             try {
-                const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(geminiKey), {
+                const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=' + encodeURIComponent(geminiKey), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -266,7 +266,7 @@ export class ChatService implements OnModuleInit {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + groqKey },
                     body: JSON.stringify({
-                        model: this.configService.get<string>('GROQ_MODEL') || 'llama-3.3-70b-versatile',
+                        model: this.configService.get<string>('GROQ_MODEL') || 'llama-3.1-8b-instant',
                         messages: [{ role: 'user', content: prompt }],
                         max_tokens: 700,
                         temperature: 0.3,
@@ -298,7 +298,7 @@ export class ChatService implements OnModuleInit {
                         'X-Title': 'FemoSpace Support',
                     },
                     body: JSON.stringify({
-                        model: this.configService.get<string>('OPENROUTER_MODEL') || 'meta-llama/llama-3.3-70b-instruct:free',
+                        model: this.configService.get<string>('OPENROUTER_MODEL') || 'openrouter/free',
                         messages: [{ role: 'user', content: prompt }],
                         max_tokens: 700,
                         temperature: 0.3,
