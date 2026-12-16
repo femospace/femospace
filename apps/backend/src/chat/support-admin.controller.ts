@@ -186,6 +186,57 @@ export class SupportAdminController {
     return message;
   }
 
+
+  private async finishSupportConversation(req: any, chatId: string, action: 'submit' | 'reject') {
+    const adminId = this.admin(req);
+    if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
+    const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).exec();
+    if (!chat) throw new NotFoundException('Support conversation not found');
+    if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Only the assigned support agent can close this conversation');
+    if (chat.supportMeta?.liveAgentState === 'resolved' || chat.supportMeta?.status === 'resolved') throw new BadRequestException('This support conversation is already closed');
+    const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
+    const user = Types.ObjectId.isValid(participantId) ? await this.users.findById(participantId).select('username profile.firstName').lean().exec() : null;
+    const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\s+/)[0];
+    const content = action === 'submit'
+      ? 'FemoSpace Support සම්බන්ධ කරගත්තාට ස්තූතියි, ' + firstName + '. සුබ දවසක්!'
+      : 'FemoSpace Support සම්බන්ධ කරගත් ' + firstName + ', ඔබව විසන්ධි වීම හේතුවෙන් හෝ එම ගැටලුව Support Team එකට විසඳීමට නොහැකි වීම හේතුවෙන් අපි කනගාටු වෙනවා. සුබ දවසක්!';
+    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: action === 'submit' ? 'support-submitted' : 'support-rejected' }, status: 'sent', seenBy: [] });
+    chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
+    chat.supportMeta = { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', resolution: action, resolvedAt: new Date(), resolvedBy: adminId } as any;
+    await chat.save();
+    this.gateway.broadcastSupportMessage(chatId, message);
+    if (participantId && Types.ObjectId.isValid(participantId)) await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Support conversation closed', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+    return { success: true, chatId, status: 'resolved', resolution: action, message };
+  }
+
+  @Post(':chatId/confirm-completion')
+  async confirmCompletion(@Req() req: any, @Param('chatId') chatId: string) {
+    const adminId = this.admin(req);
+    const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).exec();
+    if (!chat) throw new NotFoundException('Support conversation not found');
+    if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Only the assigned support agent can update this conversation');
+    if (chat.supportMeta?.liveAgentState !== 'assigned') throw new BadRequestException('Accept this support request before confirming completion');
+    const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
+    const content = 'ඔබට තවත් සහය අවශ්‍යද?';
+    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: 'support-completion-check' }, status: 'sent', seenBy: [] });
+    chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
+    chat.supportMeta = { ...(chat.supportMeta as any), completionCheckSentAt: new Date() } as any;
+    await chat.save();
+    this.gateway.broadcastSupportMessage(chatId, message);
+    if (participantId && Types.ObjectId.isValid(participantId)) await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: 'FemoSpace Support', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+    return { success: true, chatId, message };
+  }
+
+  @Post(':chatId/submit-support')
+  async submitSupport(@Req() req: any, @Param('chatId') chatId: string) {
+    return this.finishSupportConversation(req, chatId, 'submit');
+  }
+
+  @Post(':chatId/reject')
+  async rejectSupport(@Req() req: any, @Param('chatId') chatId: string) {
+    return this.finishSupportConversation(req, chatId, 'reject');
+  }
+
   @Post(':chatId/resolve')
   async resolveRequest(@Req() req: any, @Param('chatId') chatId: string) {
     const adminId = this.admin(req);
