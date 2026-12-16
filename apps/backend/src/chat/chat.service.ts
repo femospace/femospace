@@ -177,6 +177,12 @@ export class ChatService implements OnModuleInit {
                 'supportMeta.liveAgentState': 'awaiting_topic',
                 'supportMeta.status': 'open',
             } }).exec();
+            const lastUserMessage: any = await this.messageModel.findOne({ chatId: String(chat._id), senderId: userId }).sort({ createdAt: -1 }).lean().exec();
+            const text = String(lastUserMessage?.content || '');
+            const sinhala = /[\\u0D80-\\u0DFF]/.test(text);
+            const tamil = /[\\u0B80-\\u0BFF]/.test(text);
+            const question = sinhala ? 'ඔබට අවශ්‍ය සහාය කුමක්ද?' : tamil ? 'உங்களுக்கு என்ன உதவி தேவை?' : 'What assistance do you need?';
+            await this.sendMessage('system_support_bot', String(chat._id), question, 'text');
         }
         const refreshed = await this.chatModel.findById(chat._id).exec();
         return {
@@ -319,7 +325,7 @@ export class ChatService implements OnModuleInit {
 
     async sendMessage(senderId: string, chatId: string, content: string, type: string = 'text', metadata: any = {}) {
         if (senderId === 'system_support_bot') {
-            const supportChat = await this.chatModel.findOne({ _id: chatId, type: 'support' }).select('_id').exec();
+            const supportChat = await this.chatModel.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] } }).select('_id').exec();
             if (!supportChat) throw new NotFoundException('Support chat not found');
         } else {
             await this.assertMember(chatId, senderId);
