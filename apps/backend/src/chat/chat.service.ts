@@ -151,7 +151,7 @@ export class ChatService implements OnModuleInit {
                 'supportMeta.liveAgentTopic': topic,
                 'supportMeta.liveAgentRequestedAt': new Date(),
                 'supportMeta.liveAgentRequestCount': nextCount,
-                'supportMeta.liveAgentState': 'queued',
+                'supportMeta.liveAgentState': nextCount > 5 ? 'awaiting_consent' : 'queued',
             },
         };
         await this.chatModel.updateOne({ _id: chat._id }, update).exec();
@@ -160,9 +160,24 @@ export class ChatService implements OnModuleInit {
             chat: updated,
             requestCount: nextCount,
             showLiveAgentOffer: nextCount > 5,
-            requestStatus: 'queued',
+            requestStatus: nextCount > 5 ? 'awaiting_consent' : 'queued',
             topic,
         };
+    }
+
+
+    async confirmLiveSupportConsent(userId: string, chatId: string, consent: boolean) {
+        const chat = await this.assertMember(chatId, userId);
+        if (chat.type !== 'support' || !chat.supportMeta?.isSupport) throw new BadRequestException('Invalid FemoSpace Support conversation');
+        if (chat.supportMeta?.liveAgentState !== 'awaiting_consent') throw new BadRequestException('No live-agent consent is pending');
+        const state = consent ? 'queued' : 'consent_declined';
+        await this.chatModel.updateOne({ _id: chatId }, { $set: {
+            'supportMeta.liveAgentState': state,
+            'supportMeta.status': consent ? 'pending' : 'open',
+            'supportMeta.liveAgentConsentAt': new Date(),
+            'supportMeta.liveAgentConsent': Boolean(consent),
+        } }).exec();
+        return { success: true, requestStatus: state, consent: Boolean(consent) };
     }
 
     async handleSupportAIResponse(chatId: string, content: string) {
