@@ -36,7 +36,7 @@ export class SupportAdminController {
     this.admin(req);
     const term = String(query || '').trim().slice(0, 80);
     if (term.length < 2) return [];
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\  @Post('presence')');
+    const escaped = term.replace(/[.*+?^$()|[\]{}\\]/g, (match) => String.fromCharCode(92) + match);
     const regex = new RegExp(escaped, 'i');
     return this.users.find({ $or: [
       { username: regex }, { email: regex }, { femoId: regex },
