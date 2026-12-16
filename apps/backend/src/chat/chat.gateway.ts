@@ -85,6 +85,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return { status: 'ok', lastSeenAt: lastSeenAt.toISOString() };
     }
 
+    broadcastSupportMessage(chatId: string, message: any) {
+        if (this.server) this.server.to(chatId).emit('new_message', message);
+    }
+
     @SubscribeMessage('identify')
     handleIdentify(@ConnectedSocket() client: Socket) {
         return { status: 'ok', userId: client.data.userId };
