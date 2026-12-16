@@ -53,7 +53,7 @@ export class SupportAdminController {
     if (!Types.ObjectId.isValid(userId)) throw new BadRequestException('Invalid user identifier');
     const user = await this.users.findById(userId).select('_id').lean().exec();
     if (!user) throw new NotFoundException('FemoSpace user not found');
-    let chat = await this.chats.findOne({ type: 'account-center', participants: new Types.ObjectId(userId), 'supportMeta.status': { $ne: 'resolved' } }).exec();
+    let chat = await this.chats.findOne({ type: 'account-center', participants: new Types.ObjectId(userId), 'supportMeta.initiatedByAdminId': adminId, 'supportMeta.status': { $ne: 'resolved' } }).exec();
     if (!chat) {
       chat = await this.chats.create({
         type: 'account-center',
@@ -69,8 +69,9 @@ export class SupportAdminController {
   @Get('account-center/:chatId/messages')
   async getAccountCenterMessages(@Req() req: any, @Param('chatId') chatId: string) {
     const adminId = this.admin(req);
-    const chat = await this.chats.findOne({ _id: chatId, type: 'account-center', 'supportMeta.initiatedByAdminId': adminId }).lean().exec();
-    if (!chat && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not found or not assigned to you');
+    const chat = await this.chats.findOne({ _id: chatId, type: 'account-center' }).lean().exec();
+    if (!chat) throw new NotFoundException('Account Center conversation not found');
+    if (String(chat.supportMeta?.initiatedByAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not assigned to you');
     return this.messages.find({ chatId }).sort({ createdAt: 1 }).limit(500).lean().exec();
   }
 
@@ -79,8 +80,9 @@ export class SupportAdminController {
     const adminId = this.admin(req);
     const content = String(body?.content || '').trim();
     if (!content || content.length > 5000) throw new BadRequestException('Message must contain 1 to 5000 characters');
-    const chat = await this.chats.findOne({ _id: chatId, type: 'account-center', 'supportMeta.initiatedByAdminId': adminId }).exec();
-    if (!chat && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not found or not assigned to you');
+    const chat = await this.chats.findOne({ _id: chatId, type: 'account-center' }).exec();
+    if (!chat) throw new NotFoundException('Account Center conversation not found');
+    if (String(chat.supportMeta?.initiatedByAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not assigned to you');
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
     if (chat) { chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any; await chat.save(); }
     this.gateway.broadcastSupportMessage(chatId, message);
