@@ -268,6 +268,10 @@ export class ChatService implements OnModuleInit {
         if (!answer) {
             answer = 'දැනට ස්වයංක්‍රීය සහාය ලබාගැනීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න, නැතහොත් ටික වේලාවකින් නැවත උත්සාහ කරන්න.';
         }
+        // Do not send a non-Sinhala provider response to a Sinhala-speaking user.
+        if (containsSinhala && !/[\u0D80-\u0DFF]/.test(answer)) {
+            answer = 'ඔබගේ ප්‍රශ්නයට සිංහලෙන් පිළිතුරක් ලබාදීමට දැනට අපහසුයි. කරුණාකර ටික වේලාවකින් නැවත උත්සාහ කරන්න, නැතහොත් Live Support Agent සහාය ඉල්ලන්න.';
+        }
         return this.sendMessage('system_support_bot', chatId, answer, 'text');
     }
 
