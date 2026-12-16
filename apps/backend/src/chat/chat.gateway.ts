@@ -102,6 +102,29 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (socketIds?.size) this.server.to(Array.from(socketIds)).emit('new_message', message);
     }
 
+    private scheduleLiveAgentTopicExpiry(chatId: string, expiresAt: Date) {
+        const timer: any = setTimeout(async () => {
+            try {
+                const result = await this.chatModel.updateOne(
+                    { _id: chatId, 'supportMeta.liveAgentState': 'awaiting_topic', 'supportMeta.liveAgentTopicExpiresAt': expiresAt },
+                    {
+                        $set: { 'supportMeta.liveAgentRequestCount': 0, 'supportMeta.status': 'open' },
+                        $unset: {
+                            'supportMeta.liveAgentState': 1,
+                            'supportMeta.liveAgentTopic': 1,
+                            'supportMeta.liveAgentRequestedAt': 1,
+                            'supportMeta.liveAgentTopicExpiresAt': 1,
+                        },
+                    },
+                ).exec();
+                if (result.modifiedCount) console.info('[LiveSupport] Topic prompt expired after 60 seconds:', chatId);
+            } catch (error) {
+                console.error('[LiveSupport] Topic expiry cleanup failed:', error);
+            }
+        }, 60_000);
+        if (typeof timer.unref === 'function') timer.unref();
+    }
+
     @SubscribeMessage('identify')
     handleIdentify(@ConnectedSocket() client: Socket) {
         return { status: 'ok', userId: client.data.userId };
@@ -167,7 +190,28 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
             const normalizedText = userText.toLowerCase();
             const sinhala = /[\u0D80-\u0DFF]/.test(userText);
             const tamil = /[\u0B80-\u0BFF]/.test(userText);
-            const isAwaitingTopic = chat.supportMeta?.liveAgentState === 'awaiting_topic';
+            let isAwaitingTopic = chat.supportMeta?.liveAgentState === 'awaiting_topic';
+            if (isAwaitingTopic) {
+                const expiresAt = chat.supportMeta?.liveAgentTopicExpiresAt
+                    ? new Date(chat.supportMeta.liveAgentTopicExpiresAt)
+                    : new Date(new Date(chat.supportMeta?.liveAgentRequestedAt || 0).getTime() + 60_000);
+                if (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+                    await this.chatModel.updateOne(
+                        { _id: data.chatId, 'supportMeta.liveAgentState': 'awaiting_topic' },
+                        {
+                            $set: { 'supportMeta.liveAgentRequestCount': 0, 'supportMeta.status': 'open' },
+                            $unset: {
+                                'supportMeta.liveAgentState': 1,
+                                'supportMeta.liveAgentTopic': 1,
+                                'supportMeta.liveAgentRequestedAt': 1,
+                                'supportMeta.liveAgentTopicExpiresAt': 1,
+                            },
+                        },
+                    ).exec();
+                    isAwaitingTopic = false;
+                    console.info('[LiveSupport] Expired topic prompt reset on next message:', data.chatId);
+                }
+            }
             const isQueuedOrAssigned = ['queued', 'assigned'].includes(String(chat.supportMeta?.liveAgentState || ''));
             const isLiveAgentRequest = /\b(live\s*agent|human\s*agent|real\s*person|talk\s*to\s*(a\s*)?(person|agent)|speak\s*to\s*(a\s*)?(person|agent)|live\s*support|customer\s*service\s*agent)\b/i.test(normalizedText)
                 || /(ලයිව්\s*ඒජන්ට්|live\s*agen|සජීවී\s*(සහාය|නිලධාරී)|සහාය\s*නිලධාරී|නිලධාරියෙකු\s*සම්බන්ධ|කෙනෙක්\s*එක්ක\s*කතා)/i.test(userText)
@@ -217,29 +261,52 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 ).exec();
                 const requestCount = Number(updated?.supportMeta?.liveAgentRequestCount || 0);
                 if (requestCount >= 3) {
+                    const topicExpiresAt = new Date(Date.now() + 60_000);
                     await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
                         'supportMeta.liveAgentState': 'awaiting_topic',
                         'supportMeta.status': 'open',
+                        'supportMeta.liveAgentTopicExpiresAt': topicExpiresAt,
                     } }).exec();
+                    this.scheduleLiveAgentTopicExpiry(data.chatId, topicExpiresAt);
                     const question = sinhala
                         ? 'ඔබට අවශ්‍ය සහාය කුමක්ද?'
                         : tamil
                             ? 'உங்களுக்கு என்ன உதவி தேவை?'
                             : 'What assistance do you need?';
-                    const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, question, 'text');
-                    this.server.to(data.chatId).emit('new_message', botReply);
-                    const activeUserSockets = this.userSocketMap.get(String(senderId));
-                    if (activeUserSockets?.size) this.server.to(Array.from(activeUserSockets)).emit('new_message', botReply);
+                    let botReply: any;
+                    try {
+                        botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, question, 'text');
+                    } catch (error) {
+                        console.error('[LiveSupport] Could not send topic question through chat service:', error);
+                        botReply = await this.messageModel.create({
+                            chatId: data.chatId, senderId: 'system_support_bot', content: question,
+                            type: 'text', metadata: { system: 'live-agent-topic-question' }, status: 'sent', seenBy: [],
+                        });
+                        await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
+                            lastMessage: { text: question, senderId: 'system_support_bot', type: 'text', createdAt: new Date() },
+                        } }).exec();
+                    }
+                    this.broadcastSupportMessageToUser(data.chatId, senderId, botReply);
                 } else {
                     const reminder = sinhala
                         ? 'ඔබගේ Live Agent ඉල්ලීම සටහන් කළා. Live Agent වෙත යොමු වීමට ඉල්ලීම තුන්වන වරටත් කරන්න.'
                         : tamil
                             ? 'உங்கள் நேரடி முகவர் கோரிக்கை பதிவு செய்யப்பட்டது. மூன்றாவது முறையாகக் கோரியதும் முகவருடன் இணைக்கப்படும்.'
                             : 'Your live-agent request has been noted. The handoff will begin on your third live-agent request.';
-                    const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, reminder, 'text');
-                    this.server.to(data.chatId).emit('new_message', botReply);
-                    const activeUserSockets = this.userSocketMap.get(String(senderId));
-                    if (activeUserSockets?.size) this.server.to(Array.from(activeUserSockets)).emit('new_message', botReply);
+                    let botReply: any;
+                    try {
+                        botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, reminder, 'text');
+                    } catch (error) {
+                        console.error('[LiveSupport] Could not send request reminder:', error);
+                        botReply = await this.messageModel.create({
+                            chatId: data.chatId, senderId: 'system_support_bot', content: reminder,
+                            type: 'text', metadata: { system: 'live-agent-request-reminder' }, status: 'sent', seenBy: [],
+                        });
+                        await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
+                            lastMessage: { text: reminder, senderId: 'system_support_bot', type: 'text', createdAt: new Date() },
+                        } }).exec();
+                    }
+                    this.broadcastSupportMessageToUser(data.chatId, senderId, botReply);
                 }
             } else if (['support', 'account-center'].includes(chat.type)) {
                 // Run AI response independently from the user's send acknowledgement, but
