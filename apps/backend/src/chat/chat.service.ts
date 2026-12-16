@@ -148,34 +148,45 @@ export class ChatService implements OnModuleInit {
         let chat: any;
         if (chatId) {
             chat = await this.assertMember(chatId, userId);
-            if (chat.type !== 'support') throw new BadRequestException('This is not a FemoSpace Support conversation');
+            if (!['support', 'account-center'].includes(chat.type)) throw new BadRequestException('This is not a FemoSpace support conversation');
         } else {
             chat = await this.createSupportChat(userId);
         }
 
-        const currentCount = Number(chat.supportMeta?.liveAgentRequestCount || 0);
-        const nextCount = currentCount + 1;
-        const update = {
-            $set: {
-                'supportMeta.isSupport': true,
-                'supportMeta.status': 'pending',
-                'supportMeta.liveAgentTopic': topic,
-                'supportMeta.liveAgentRequestedAt': new Date(),
-                'supportMeta.liveAgentRequestCount': nextCount,
-                'supportMeta.liveAgentState': nextCount > 5 ? 'awaiting_consent' : 'queued',
+        if (['awaiting_topic', 'queued', 'assigned'].includes(String(chat.supportMeta?.liveAgentState || ''))) {
+            return {
+                chat,
+                requestCount: Number(chat.supportMeta?.liveAgentRequestCount || 0),
+                showTopicPrompt: chat.supportMeta?.liveAgentState === 'awaiting_topic',
+                requestStatus: chat.supportMeta?.liveAgentState,
+                topic,
+            };
+        }
+
+        const updated = await this.chatModel.findOneAndUpdate(
+            { _id: chat._id, 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] } },
+            {
+                $inc: { 'supportMeta.liveAgentRequestCount': 1 },
+                $set: { 'supportMeta.isSupport': true, 'supportMeta.channel': chat.type === 'account-center' ? 'account-center' : 'support' },
             },
-        };
-        await this.chatModel.updateOne({ _id: chat._id }, update).exec();
-        const updated = await this.chatModel.findById(chat._id).exec();
+            { new: true },
+        ).exec();
+        const nextCount = Number(updated?.supportMeta?.liveAgentRequestCount || 0);
+        if (nextCount >= 3) {
+            await this.chatModel.updateOne({ _id: chat._id }, { $set: {
+                'supportMeta.liveAgentState': 'awaiting_topic',
+                'supportMeta.status': 'open',
+            } }).exec();
+        }
+        const refreshed = await this.chatModel.findById(chat._id).exec();
         return {
-            chat: updated,
+            chat: refreshed,
             requestCount: nextCount,
-            showLiveAgentOffer: nextCount > 5,
-            requestStatus: nextCount > 5 ? 'awaiting_consent' : 'queued',
+            showTopicPrompt: nextCount >= 3,
+            requestStatus: nextCount >= 3 ? 'awaiting_topic' : 'request_not_yet_eligible',
             topic,
         };
     }
-
 
     async confirmLiveSupportConsent(userId: string, chatId: string, consent: boolean) {
         const chat = await this.assertMember(chatId, userId);
