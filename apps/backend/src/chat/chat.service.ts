@@ -333,7 +333,6 @@ export class ChatService implements OnModuleInit {
         } else if (/[A-Za-z]/.test(content) && /[\u0D80-\u0DFF]/.test(answer)) {
             answer = 'Thank you for contacting FemoSpace Support. I have received your message. Please describe the issue and I will help you.';
         }
-        }
         return this.sendMessage('system_support_bot', chatId, answer, 'text');
     }
 
