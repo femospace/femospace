@@ -8,15 +8,26 @@ export class Chat {
     @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], required: true, index: true })
     participants: Types.ObjectId[];
 
-    @Prop({ enum: ['direct', 'group', 'channel', 'page', 'business', 'ai', 'support'], default: 'direct' })
+    @Prop({ enum: ['direct', 'group', 'channel', 'page', 'business', 'ai', 'support', 'account-center'], default: 'direct' })
     type: string;
 
     @Prop({ type: Object, default: undefined })
     supportMeta?: {
         isSupport: boolean;
+        channel?: 'support' | 'account-center';
+        initiatedByAdminId?: string;
         status: "open" | "pending" | "resolved";
         assignedAdminId?: string;
         createdFrom: "contact-us" | "help-center" | string;
+        liveAgentRequestCount?: number;
+        liveAgentTopic?: string;
+        liveAgentRequestedAt?: Date;
+        liveAgentState?: 'awaiting_consent' | 'queued' | 'assigned' | 'consent_declined' | 'resolved';
+        liveAgentConsent?: boolean;
+        liveAgentConsentAt?: Date;
+        assignedAt?: Date;
+        resolvedAt?: Date;
+        resolvedBy?: string;
     };
 
     @Prop()
@@ -112,5 +123,7 @@ export class Message {
     @Prop({ type: [String], default: [] })
     starredBy: string[]; // User IDs who starred this message
 }
+
+export type MessageDocument = Message & Document;
 
 export const MessageSchema = SchemaFactory.createForClass(Message);
