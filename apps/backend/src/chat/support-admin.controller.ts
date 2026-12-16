@@ -118,9 +118,13 @@ export class SupportAdminController {
     if (String(chat.supportMeta?.initiatedByAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not assigned to you');
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
     if (chat) { chat.hiddenFor = []; chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any; await chat.save(); }
-    this.gateway.broadcastSupportMessage(chatId, message);
     const recipientId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
-    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Account Center message', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Account Center', entityType: 'chat', entityId: chatId, priority: 'high' });
+    if (recipientId) this.gateway.broadcastSupportMessageToUser(chatId, recipientId, message);
+    else this.gateway.broadcastSupportMessage(chatId, message);
+    if (recipientId) {
+      try { await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Account Center message', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Account Center', entityType: 'chat', entityId: chatId, priority: 'high' }); }
+      catch (error) { console.error('[AccountCenter] Message notification failed:', error); }
+    }
     return message;
   }
 
