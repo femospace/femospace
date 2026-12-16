@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, Query, UseGuards, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, Connection } from 'mongoose';
 import { InjectConnection } from '@nestjs/mongoose';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Chat, ChatDocument, Message, MessageDocument } from './schemas/chat.schema';
 import { ChatGateway } from './chat.gateway';
+import { User, UserDocument } from '../users/schemas/user.schema';
 
 const SUPPORT_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MANAGER_1', 'MANAGER_2', 'CEO', 'SUPPORT_AGENT']);
 
@@ -14,6 +15,7 @@ export class SupportAdminController {
   constructor(
     @InjectModel(Chat.name) private readonly chats: Model<ChatDocument>,
     @InjectModel(Message.name) private readonly messages: Model<MessageDocument>,
+    @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly gateway: ChatGateway,
     @InjectConnection() private readonly connection: Connection,
   ) {}
@@ -27,6 +29,61 @@ export class SupportAdminController {
     return id;
   }
 
+
+
+  @Get('account-center/users')
+  async searchAccountCenterUsers(@Req() req: any, @Query('q') query = '') {
+    this.admin(req);
+    const term = String(query || '').trim().slice(0, 80);
+    if (term.length < 2) return [];
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\  @Post('presence')');
+    const regex = new RegExp(escaped, 'i');
+    return this.users.find({ $or: [
+      { username: regex }, { email: regex }, { femoId: regex },
+      { 'profile.firstName': regex }, { 'profile.lastName': regex },
+      { femoMail: regex },
+    ] }).select('_id username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').limit(20).lean().exec();
+  }
+
+  @Post('account-center/:userId')
+  async startAccountCenter(@Req() req: any, @Param('userId') userId: string) {
+    const adminId = this.admin(req);
+    if (!Types.ObjectId.isValid(userId)) throw new BadRequestException('Invalid user identifier');
+    const user = await this.users.findById(userId).select('_id').lean().exec();
+    if (!user) throw new NotFoundException('FemoSpace user not found');
+    let chat = await this.chats.findOne({ type: 'account-center', participants: new Types.ObjectId(userId), 'supportMeta.status': { $ne: 'resolved' } }).exec();
+    if (!chat) {
+      chat = await this.chats.create({
+        type: 'account-center',
+        participants: [new Types.ObjectId(userId)],
+        name: 'FemoSpace Account Center',
+        admins: [adminId],
+        supportMeta: { isSupport: false, channel: 'account-center', initiatedByAdminId: adminId, status: 'open', createdFrom: 'admin' },
+      });
+    }
+    return chat;
+  }
+
+  @Get('account-center/:chatId/messages')
+  async getAccountCenterMessages(@Req() req: any, @Param('chatId') chatId: string) {
+    const adminId = this.admin(req);
+    const chat = await this.chats.findOne({ _id: chatId, type: 'account-center', 'supportMeta.initiatedByAdminId': adminId }).lean().exec();
+    if (!chat && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not found or not assigned to you');
+    return this.messages.find({ chatId }).sort({ createdAt: 1 }).limit(500).lean().exec();
+  }
+
+  @Post('account-center/:chatId/messages')
+  async sendAccountCenterMessage(@Req() req: any, @Param('chatId') chatId: string, @Body() body: { content: string }) {
+    const adminId = this.admin(req);
+    const content = String(body?.content || '').trim();
+    if (!content || content.length > 5000) throw new BadRequestException('Message must contain 1 to 5000 characters');
+    const chat = await this.chats.findOne({ _id: chatId, type: 'account-center', 'supportMeta.initiatedByAdminId': adminId }).exec();
+    if (!chat && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not found or not assigned to you');
+    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
+    if (chat) { chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any; await chat.save(); }
+    this.gateway.broadcastSupportMessage(chatId, message);
+    return message;
+  }
 
   @Post('presence')
   async updatePresence(@Req() req: any, @Body() body: { online?: boolean }) {
