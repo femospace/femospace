@@ -184,13 +184,17 @@ export class ChatService implements OnModuleInit {
         const chat = await this.chatModel.findOne({ _id: chatId, type: 'support' }).select('_id supportMeta').exec();
         if (!chat) throw new NotFoundException('Support conversation not found');
 
+        const containsSinhala = /[\\u0D80-\\u0DFF]/.test(content);
+        const languageInstruction = containsSinhala
+            ? 'The user is writing in Sinhala. You MUST reply entirely in natural, clear Sinhala. Do not use Indonesian, Malay, or English unless the user explicitly requests translation or uses those languages.'
+            : 'Reply in the same language as the user message. Do not guess a different language.';
         const systemPrompt = [
             'You are FemoSpace Support, the official customer-support assistant for FemoSpace.',
             'Answer clearly, politely and accurately. Do not claim to have performed account actions, payments, verification, refunds, or admin changes.',
             'If the question requires private account access, a payment investigation, identity verification, or a decision only staff can make, explain that and offer a human support agent.',
             'Never ask for passwords, one-time codes, API keys, or full payment-card details.',
             'If you do not know a FemoSpace-specific fact, say so rather than inventing policy.',
-            'Keep the answer concise and use the language of the user message.'
+            'Keep the answer concise. ' + languageInstruction
         ].join(' ');
 
         let answer = '';
