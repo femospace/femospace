@@ -29,7 +29,7 @@ export class SupportAdminController {
     return this.chats.find({
       type: 'support',
       'supportMeta.isSupport': true,
-      'supportMeta.liveRequestStatus': { $in: ['pending', 'queued', 'assigned'] },
+      'supportMeta.liveAgentState': { $in: ['queued', 'assigned'] },
     }).sort({ updatedAt: -1 }).limit(100).populate('participants', 'username profile.firstName profile.lastName profile.avatarUrl femoId').lean().exec();
   }
 
@@ -38,8 +38,8 @@ export class SupportAdminController {
     const adminId = this.admin(req);
     if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
     const chat = await this.chats.findOneAndUpdate(
-      { _id: chatId, type: 'support', 'supportMeta.isSupport': true, 'supportMeta.liveRequestStatus': { $in: ['pending', 'queued', 'assigned'] } },
-      { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveRequestStatus': 'assigned', 'supportMeta.assignedAt': new Date() } },
+      { _id: chatId, type: 'support', 'supportMeta.isSupport': true, 'supportMeta.liveAgentState': { $in: ['queued', 'assigned'] } },
+      { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveAgentState': 'assigned', 'supportMeta.assignedAt': new Date() } },
       { new: true },
     ).populate('participants', 'username profile.firstName profile.lastName profile.avatarUrl femoId').exec();
     if (!chat) throw new NotFoundException('Support request is no longer available');
@@ -55,6 +55,22 @@ export class SupportAdminController {
       throw new ForbiddenException('Accept or assign this support request before viewing its messages');
     }
     return this.messages.find({ chatId }).sort({ createdAt: 1 }).limit(500).lean().exec();
+  }
+
+  @Post(':chatId/messages')
+  async sendMessage(@Req() req: any, @Param('chatId') chatId: string, @Body() body: { content: string }) {
+    const adminId = this.admin(req);
+    const content = String(body?.content || '').trim();
+    if (!content || content.length > 5000) throw new BadRequestException('Message must contain 1 to 5000 characters');
+    const chat = await this.chats.findOne({ _id: chatId, type: 'support', 'supportMeta.isSupport': true }).exec();
+    if (!chat) throw new NotFoundException('Support conversation not found');
+    if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only the assigned support agent can reply to this conversation');
+    }
+    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
+    chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
+    await chat.save();
+    return message;
   }
 
   @Post(':chatId/resolve')
