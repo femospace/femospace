@@ -153,42 +153,69 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.server.to(data.chatId).emit('new_message', message);
 
 
-        if (chat && chat.type === 'support' && !chat.supportMeta?.assignedAdminId) {
-            const currentUserMessageCount = await this.messageModel.countDocuments({ chatId: data.chatId, senderId });
-            const userText = String(data.content || '');
+        if (chat && ['support', 'account-center'].includes(chat.type) && !chat.supportMeta?.assignedAdminId) {
+            const userText = String(data.content || '').trim();
+            const normalizedText = userText.toLowerCase();
             const sinhala = /[\u0D80-\u0DFF]/.test(userText);
             const tamil = /[\u0B80-\u0BFF]/.test(userText);
             const isAwaitingTopic = chat.supportMeta?.liveAgentState === 'awaiting_topic';
+            const isQueuedOrAssigned = ['queued', 'assigned'].includes(String(chat.supportMeta?.liveAgentState || ''));
+            const isLiveAgentRequest = /\b(live\s*agent|human\s*agent|real\s*person|talk\s*to\s*(a\s*)?(person|agent)|speak\s*to\s*(a\s*)?(person|agent)|live\s*support|customer\s*service\s*agent)\b/i.test(normalizedText)
+                || /(ලයිව්\s*ඒජන්ට්|live\s*agen|සජීවී\s*(සහාය|නිලධාරී)|සහාය\s*නිලධාරී|නිලධාරියෙකු\s*සම්බන්ධ|කෙනෙක්\s*එක්ක\s*කතා)/i.test(userText)
+                || /(நேரடி\s*முகவர்|மனித\s*முகவர்|ஆதரவு\s*அதிகாரி)/i.test(userText);
 
             if (isAwaitingTopic) {
-                await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
-                    'supportMeta.liveAgentState': 'queued',
-                    'supportMeta.status': 'pending',
-                    'supportMeta.liveAgentTopic': userText.slice(0, 500),
-                    'supportMeta.liveAgentRequestedAt': new Date(),
-                    'supportMeta.isSupport': true,
-                } }).exec();
-                const waitingText = sinhala
-                    ? 'හරි, මෙම චැට් එකේ රැඳී සිටින්න. අපගේ නිලධාරියෙකු ඔබ සමඟ සම්බන්ධ වන තෙක් කරුණාකර රැඳී සිටින්න.'
-                    : tamil
-                        ? 'சரி, எங்கள் ஆதரவு அதிகாரி உங்களைத் தொடர்புகொள்ளும் வரை இந்த அரட்டையில் காத்திருக்கவும்.'
-                        : 'Alright, please stay in this chat while a FemoSpace support agent joins you.';
-                const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, waitingText, 'text');
-                this.server.to(data.chatId).emit('new_message', botReply);
-            } else if (currentUserMessageCount === 3) {
-                await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
-                    'supportMeta.liveAgentState': 'awaiting_topic',
-                    'supportMeta.status': 'open',
-                    'supportMeta.isSupport': true,
-                } }).exec();
-                const question = sinhala
-                    ? 'ඔබට කුමන දෙයක් සම්බන්ධවද සහය අවශ්‍ය? කරුණාකර විස්තර කරන්න.'
-                    : tamil
-                        ? 'எந்த விஷயத்தில் உங்களுக்கு உதவி தேவை? தயவுசெய்து விவரிக்கவும்.'
-                        : 'What do you need help with? Please tell us a little more.';
-                const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, question, 'text');
-                this.server.to(data.chatId).emit('new_message', botReply);
-            } else {
+                const queued = await this.chatModel.findOneAndUpdate(
+                    { _id: data.chatId, 'supportMeta.liveAgentState': 'awaiting_topic' },
+                    { $set: {
+                        'supportMeta.liveAgentState': 'queued',
+                        'supportMeta.status': 'pending',
+                        'supportMeta.liveAgentTopic': userText.slice(0, 500),
+                        'supportMeta.liveAgentRequestedAt': new Date(),
+                        'supportMeta.isSupport': true,
+                    } },
+                    { new: true },
+                ).exec();
+                if (queued) {
+                    const waitingText = sinhala
+                        ? 'හරි මෙම චැට් එකේ රැඳී සිටින්න සම්බන්ධ වන තෙක්'
+                        : tamil
+                            ? 'சரி, உங்களைத் தொடர்புகொள்ளும் வரை இந்த அரட்டையில் காத்திருக்கவும்.'
+                            : 'Alright, please stay in this chat until a support agent joins.';
+                    const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, waitingText, 'text');
+                    this.server.to(data.chatId).emit('new_message', botReply);
+                }
+            } else if (isQueuedOrAssigned) {
+                // Suppress AI fallback while a live agent request is queued or assigned.
+            } else if (isLiveAgentRequest) {
+                const updated = await this.chatModel.findOneAndUpdate(
+                    { _id: data.chatId, 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] } },
+                    { $inc: { 'supportMeta.liveAgentRequestCount': 1 }, $set: { 'supportMeta.isSupport': true } },
+                    { new: true },
+                ).exec();
+                const requestCount = Number(updated?.supportMeta?.liveAgentRequestCount || 0);
+                if (requestCount >= 3) {
+                    await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
+                        'supportMeta.liveAgentState': 'awaiting_topic',
+                        'supportMeta.status': 'open',
+                    } }).exec();
+                    const question = sinhala
+                        ? 'ඔබට අවශ්‍ය සහාය කුමක්ද?'
+                        : tamil
+                            ? 'உங்களுக்கு என்ன உதவி தேவை?'
+                            : 'What assistance do you need?';
+                    const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, question, 'text');
+                    this.server.to(data.chatId).emit('new_message', botReply);
+                } else {
+                    const reminder = sinhala
+                        ? 'ඔබගේ Live Agent ඉල්ලීම සටහන් කළා. Live Agent වෙත යොමු වීමට ඉල්ලීම තුන්වන වරටත් කරන්න.'
+                        : tamil
+                            ? 'உங்கள் நேரடி முகவர் கோரிக்கை பதிவு செய்யப்பட்டது. மூன்றாவது முறையாகக் கோரியதும் முகவருடன் இணைக்கப்படும்.'
+                            : 'Your live-agent request has been noted. The handoff will begin on your third live-agent request.';
+                    const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, reminder, 'text');
+                    this.server.to(data.chatId).emit('new_message', botReply);
+                }
+            } else if (chat.type === 'support') {
                 setTimeout(async () => {
                     const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
                     this.server.to(data.chatId).emit('new_message', botReply);

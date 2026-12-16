@@ -116,7 +116,7 @@ export class SupportAdminController {
   async listRequests(@Req() req: any) {
     this.admin(req);
     return this.chats.find({
-      type: 'support',
+      type: { $in: ['support', 'account-center'] },
       'supportMeta.isSupport': true,
       'supportMeta.liveAgentState': { $in: ['queued', 'assigned'] },
     }).sort({ updatedAt: -1 }).limit(100).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
@@ -127,7 +127,7 @@ export class SupportAdminController {
     const adminId = this.admin(req);
     if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
     const chat = await this.chats.findOneAndUpdate(
-      { _id: chatId, type: 'support', 'supportMeta.isSupport': true, 'supportMeta.liveAgentState': 'queued' },
+      { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true, 'supportMeta.liveAgentState': 'queued' },
       { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveAgentState': 'assigned', 'supportMeta.assignedAt': new Date() } },
       { new: true },
     ).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').exec();
@@ -159,7 +159,7 @@ export class SupportAdminController {
   @Get(':chatId/messages')
   async getMessages(@Req() req: any, @Param('chatId') chatId: string) {
     const adminId = this.admin(req);
-    const chat = await this.chats.findOne({ _id: chatId, type: 'support', 'supportMeta.isSupport': true }).lean().exec();
+    const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).lean().exec();
     if (!chat) throw new NotFoundException('Support conversation not found');
     if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Accept or assign this support request before viewing its messages');
@@ -172,7 +172,7 @@ export class SupportAdminController {
     const adminId = this.admin(req);
     const content = String(body?.content || '').trim();
     if (!content || content.length > 5000) throw new BadRequestException('Message must contain 1 to 5000 characters');
-    const chat = await this.chats.findOne({ _id: chatId, type: 'support', 'supportMeta.isSupport': true }).exec();
+    const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).exec();
     if (!chat) throw new NotFoundException('Support conversation not found');
     if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Only the assigned support agent can reply to this conversation');
@@ -189,7 +189,7 @@ export class SupportAdminController {
   @Post(':chatId/resolve')
   async resolveRequest(@Req() req: any, @Param('chatId') chatId: string) {
     const adminId = this.admin(req);
-    const chat = await this.chats.findOne({ _id: chatId, type: 'support', 'supportMeta.isSupport': true }).exec();
+    const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).exec();
     if (!chat) throw new NotFoundException('Support conversation not found');
     if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Only the assigned support agent can resolve this request');
