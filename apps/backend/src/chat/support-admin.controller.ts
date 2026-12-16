@@ -178,7 +178,11 @@ export class SupportAdminController {
     await chat.save();
     this.gateway.broadcastSupportMessageToUser(chatId, userId, welcome);
     if (userId && Types.ObjectId.isValid(userId)) {
-      await this.notifications.createNotification({ userId, type: 'message', category: 'system', title: 'FemoSpace Support agent joined', message: greeting, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+      try {
+        await this.notifications.createNotification({ userId, type: 'message', category: 'system', title: 'FemoSpace Support agent joined', message: greeting, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+      } catch (error) {
+        console.error('[LiveSupport] Agent joined, but notification delivery failed:', error);
+      }
     }
     return chat;
   }
@@ -210,7 +214,13 @@ export class SupportAdminController {
     const recipientId = chat?.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
     if (recipientId) this.gateway.broadcastSupportMessageToUser(chatId, recipientId, message);
     else this.gateway.broadcastSupportMessage(chatId, message);
-    if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Support reply', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+    if (recipientId) {
+      try {
+        await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Support reply', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+      } catch (error) {
+        console.error('[LiveSupport] Admin reply persisted and delivered, but notification failed:', error);
+      }
+    }
     return message;
   }
 
