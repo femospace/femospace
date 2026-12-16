@@ -141,7 +141,6 @@ export class SupportAdminController {
     this.admin(req);
     return this.chats.find({
       type: { $in: ['support', 'account-center'] },
-      'supportMeta.isSupport': true,
       'supportMeta.liveAgentState': { $in: ['queued', 'assigned'] },
     }).sort({ updatedAt: -1 }).limit(100).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
   }
@@ -151,7 +150,7 @@ export class SupportAdminController {
     const adminId = this.admin(req);
     if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
     const chat = await this.chats.findOneAndUpdate(
-      { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true, 'supportMeta.liveAgentState': 'queued' },
+      { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.liveAgentState': 'queued' },
       { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveAgentState': 'assigned', 'supportMeta.assignedAt': new Date() } },
       { new: true },
     ).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').exec();
@@ -173,7 +172,7 @@ export class SupportAdminController {
     chat.lastMessage = { text: greeting, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), agentJoinedAt: new Date(), agentFirstName: adminFirstName } as any;
     await chat.save();
-    this.gateway.broadcastSupportMessage(chatId, welcome);
+    this.gateway.broadcastSupportMessageToUser(chatId, userId, welcome);
     if (userId && Types.ObjectId.isValid(userId)) {
       await this.notifications.createNotification({ userId, type: 'message', category: 'system', title: 'FemoSpace Support agent joined', message: greeting, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
     }
@@ -204,8 +203,9 @@ export class SupportAdminController {
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     await chat.save();
-    this.gateway.broadcastSupportMessage(chatId, message);
     const recipientId = chat?.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
+    if (recipientId) this.gateway.broadcastSupportMessageToUser(chatId, recipientId, message);
+    else this.gateway.broadcastSupportMessage(chatId, message);
     if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Support reply', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
     return message;
   }
@@ -269,8 +269,11 @@ export class SupportAdminController {
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), completionCheckSentAt: new Date() } as any;
     await chat.save();
-    this.gateway.broadcastSupportMessage(chatId, message);
-    if (participantId && Types.ObjectId.isValid(participantId)) await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: 'FemoSpace Support', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+    this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
+    if (participantId && Types.ObjectId.isValid(participantId)) {
+      try { await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: 'FemoSpace Support', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' }); }
+      catch (error) { console.error('[LiveSupport] Completion prompt notification failed:', error); }
+    }
     return { success: true, chatId, message };
   }
 
