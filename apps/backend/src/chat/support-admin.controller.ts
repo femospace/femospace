@@ -33,17 +33,17 @@ export class SupportAdminController {
   private getResolutionMessage(language: 'si' | 'ta' | 'en', action: 'submit' | 'reject', firstName: string): string {
     if (language === 'si') {
       return action === 'submit'
-        ? \`FemoSpace Support සම්බන්ධ කරගත්තාට ස්තූතියි, \${firstName}. සුබ දවසක්!\`
-        : \`FemoSpace Support සම්බන්ධ කරගත් \${firstName}, ඔබව විසන්ධි වීම හේතුවෙන් හෝ එම ගැටලුව Support Team එකට විසඳීමට නොහැකි වීම හේතුවෙන් අපි කනගාටු වෙනවා. සුබ දවසක්!\`;
+        ? `FemoSpace Support සම්බන්ධ කරගත්තාට ස්තූතියි, ${firstName}. සුබ දවසක්!`
+        : `FemoSpace Support සම්බන්ධ කරගත් ${firstName}, ඔබව විසන්ධි වීම හේතුවෙන් හෝ එම ගැටලුව Support Team එකට විසඳීමට නොහැකි වීම හේතුවෙන් අපි කනගාටු වෙනවා. සුබ දවසක්!`;
     }
     if (language === 'ta') {
       return action === 'submit'
-        ? \`FemoSpace Support-ஐ தொடர்புகொண்டதற்கு நன்றி, \${firstName}. இனிய நாள் வாழ்த்துகள்!\`
-        : \`FemoSpace Support-ஐ தொடர்புகொண்ட \${firstName}, இணைப்பு துண்டிக்கப்பட்டதற்காக அல்லது உங்கள் பிரச்சினையை எங்கள் ஆதரவுக் குழுவால் தீர்க்க முடியாததற்காக வருந்துகிறோம். இனிய நாள் வாழ்த்துகள்!\`;
+        ? `FemoSpace Support-ஐ தொடர்புகொண்டதற்கு நன்றி, ${firstName}. இனிய நாள் வாழ்த்துகள்!`
+        : `FemoSpace Support-ஐ தொடர்புகொண்ட ${firstName}, இணைப்பு துண்டிக்கப்பட்டதற்காக அல்லது உங்கள் பிரச்சினையை எங்கள் ஆதரவுக் குழுவால் தீர்க்க முடியாததற்காக வருந்துகிறோம். இனிய நாள் வாழ்த்துகள்!`;
     }
     return action === 'submit'
-      ? \`Thank you for contacting FemoSpace Support, \${firstName}. Have a great day!\`
-      : \`We're sorry, \${firstName}. Your FemoSpace Support connection was interrupted, or our Support Team was unable to resolve your issue. Have a great day.\`;
+      ? `Thank you for contacting FemoSpace Support, ${firstName}. Have a great day!`
+      : `We're sorry, ${firstName}. Your FemoSpace Support connection was interrupted, or our Support Team was unable to resolve your issue. Have a great day.`;
   }
 
   private admin(req: any): string {
