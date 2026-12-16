@@ -8,12 +8,14 @@ export class Chat {
     @Prop({ type: [{ type: Types.ObjectId, ref: 'User' }], required: true, index: true })
     participants: Types.ObjectId[];
 
-    @Prop({ enum: ['direct', 'group', 'channel', 'page', 'business', 'ai', 'support'], default: 'direct' })
+    @Prop({ enum: ['direct', 'group', 'channel', 'page', 'business', 'ai', 'support', 'account-center'], default: 'direct' })
     type: string;
 
     @Prop({ type: Object, default: undefined })
     supportMeta?: {
         isSupport: boolean;
+        channel?: 'support' | 'account-center';
+        initiatedByAdminId?: string;
         status: "open" | "pending" | "resolved";
         assignedAdminId?: string;
         createdFrom: "contact-us" | "help-center" | string;
