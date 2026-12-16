@@ -212,13 +212,13 @@ export class ChatService implements OnModuleInit {
         const chat = await this.chatModel.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] } }).select('_id supportMeta type').exec();
         if (!chat) throw new NotFoundException('Support conversation not found');
 
-        const containsSinhala = /[\\u0D80-\\u0DFF]/.test(content);
-        const containsTamil = /[\\u0B80-\\u0BFF]/.test(content);
+        const containsSinhala = /[\u0D80-\u0DFF]/.test(content);
+        const containsTamil = /[\u0B80-\u0BFF]/.test(content);
         const languageInstruction = containsSinhala
             ? 'The user is writing in Sinhala. Reply entirely in natural, clear Sinhala.'
             : containsTamil
                 ? 'The user is writing in Tamil. Reply entirely in natural, clear Tamil.'
-                : 'Reply in the same language as the user.';
+                : /[A-Za-z]/.test(content) ? 'The user is writing in English. Reply entirely in clear, natural English only. Do not reply in Sinhala or Tamil, even if earlier chat messages used those languages.' : 'Reply in the same language as the latest user message.';
         const systemPrompt = [
             'You are FemoSpace Support, the official customer-support assistant for FemoSpace.',
             'Answer clearly, politely and accurately. Do not claim to have performed account actions, payments, verification, refunds, or admin changes.',
