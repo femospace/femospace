@@ -179,8 +179,8 @@ export class ChatService implements OnModuleInit {
             } }).exec();
             const lastUserMessage: any = await this.messageModel.findOne({ chatId: String(chat._id), senderId: userId }).sort({ createdAt: -1 }).lean().exec();
             const text = String(lastUserMessage?.content || '');
-            const sinhala = /[\\u0D80-\\u0DFF]/.test(text);
-            const tamil = /[\\u0B80-\\u0BFF]/.test(text);
+            const sinhala = /[\u0D80-\u0DFF]/.test(text);
+            const tamil = /[\u0B80-\u0BFF]/.test(text);
             const question = sinhala ? 'ඔබට අවශ්‍ය සහාය කුමක්ද?' : tamil ? 'உங்களுக்கு என்ன உதவி தேவை?' : 'What assistance do you need?';
             await this.sendMessage('system_support_bot', String(chat._id), question, 'text');
         }
