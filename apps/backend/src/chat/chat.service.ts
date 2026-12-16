@@ -130,6 +130,41 @@ export class ChatService implements OnModuleInit {
         });
     }
 
+    async requestLiveSupport(userId: string, topic: string, chatId?: string) {
+        const allowedTopics = ['Account access', 'Payments and VIP', 'Verification and KYC', 'Profile and settings', 'Safety and reports', 'Technical issue', 'Other'];
+        if (!allowedTopics.includes(topic)) throw new BadRequestException('Please select a valid support topic');
+
+        let chat: any;
+        if (chatId) {
+            chat = await this.assertMember(chatId, userId);
+            if (chat.type !== 'support') throw new BadRequestException('This is not a FemoSpace Support conversation');
+        } else {
+            chat = await this.createSupportChat(userId);
+        }
+
+        const currentCount = Number(chat.supportMeta?.liveAgentRequestCount || 0);
+        const nextCount = currentCount + 1;
+        const update = {
+            $set: {
+                'supportMeta.isSupport': true,
+                'supportMeta.status': 'pending',
+                'supportMeta.liveAgentTopic': topic,
+                'supportMeta.liveAgentRequestedAt': new Date(),
+                'supportMeta.liveAgentRequestCount': nextCount,
+                'supportMeta.liveAgentState': 'queued',
+            },
+        };
+        await this.chatModel.updateOne({ _id: chat._id }, update).exec();
+        const updated = await this.chatModel.findById(chat._id).exec();
+        return {
+            chat: updated,
+            requestCount: nextCount,
+            showLiveAgentOffer: nextCount > 5,
+            requestStatus: 'queued',
+            topic,
+        };
+    }
+
     async handleSupportAIResponse(chatId: string, content: string) {
         const chat = await this.chatModel.findOne({ _id: chatId, type: 'support' }).select('_id supportMeta').exec();
         if (!chat) throw new NotFoundException('Support conversation not found');
