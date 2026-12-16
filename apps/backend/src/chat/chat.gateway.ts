@@ -93,6 +93,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (this.server) this.server.to(chatId).emit('new_message', message);
     }
 
+    // Final support messages must reach the user even if their socket has not
+    // joined the chat room yet. Persisting in MongoDB remains the source of truth.
+    broadcastSupportMessageToUser(chatId: string, userId: string, message: any) {
+        if (!this.server) return;
+        this.server.to(chatId).emit('new_message', message);
+        const socketIds = this.userSocketMap.get(String(userId));
+        if (socketIds?.size) this.server.to(Array.from(socketIds)).emit('new_message', message);
+    }
+
     @SubscribeMessage('identify')
     handleIdentify(@ConnectedSocket() client: Socket) {
         return { status: 'ok', userId: client.data.userId };
