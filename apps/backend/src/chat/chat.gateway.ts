@@ -313,10 +313,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 // always persist and deliver a safe fallback if a provider or service call fails.
                 setTimeout(async () => {
                     try {
-                        const botReply = await Promise.race([
-                            this.chatService.handleSupportAIResponse(data.chatId, data.content),
-                            new Promise((_, reject) => setTimeout(() => reject(new Error('Support AI response timed out')), 12000)),
-                        ]);
+                        // The ChatService tries Gemini -> Groq -> OpenRouter sequentially.
+                        // Do not race it with a shorter timeout: that would emit a second
+                        // fallback while a later provider is still generating its answer.
+                        const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
                         this.broadcastSupportMessageToUser(data.chatId, senderId, botReply);
                     } catch (error) {
                         console.error('[SupportChat] AI reply failed; sending fallback:', error);
