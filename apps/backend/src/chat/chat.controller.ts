@@ -114,6 +114,16 @@ export class ChatController {
         );
     }
 
+    @Post('support/live-request/confirm')
+    @ApiOperation({ summary: 'Confirm or decline a human-agent connection offer' })
+    async confirmLiveSupport(@Request() req: any, @Body() body: { chatId: string; consent: boolean }) {
+        return this.chatService.confirmLiveSupportConsent(
+            req.user.userId || req.user.id || req.user.sub,
+            body.chatId,
+            body.consent === true,
+        );
+    }
+
     @Post('group')
     @ApiOperation({ summary: 'Create a group chat' })
     async createGroup(@Request() req: any, @Body() body: { name: string, participants: string[], description?: string }) {
