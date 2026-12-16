@@ -124,4 +124,6 @@ export class Message {
     starredBy: string[]; // User IDs who starred this message
 }
 
+export type MessageDocument = Message & Document;
+
 export const MessageSchema = SchemaFactory.createForClass(Message);
