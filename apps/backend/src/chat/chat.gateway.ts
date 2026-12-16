@@ -191,10 +191,21 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                         : tamil
                             ? 'சரி, உங்களைத் தொடர்புகொள்ளும் வரை இந்த அரட்டையில் காத்திருக்கவும்.'
                             : 'Alright, please stay in this chat until a support agent joins.';
-                    const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, waitingText, 'text');
-                    this.server.to(data.chatId).emit('new_message', botReply);
-                    const activeUserSockets = this.userSocketMap.get(String(senderId));
-                    if (activeUserSockets?.size) this.server.to(Array.from(activeUserSockets)).emit('new_message', botReply);
+                    let botReply: any;
+                    try {
+                        botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, waitingText, 'text');
+                    } catch (deliveryError) {
+                        console.error('[LiveSupport] Request queued but waiting message service failed:', deliveryError);
+                        botReply = await this.messageModel.create({
+                            chatId: data.chatId, senderId: 'system_support_bot', content: waitingText,
+                            type: 'text', metadata: { system: 'live-agent-queued' }, status: 'sent', seenBy: [],
+                        });
+                        await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
+                            lastMessage: { text: waitingText, senderId: 'system_support_bot', type: 'text', createdAt: new Date() },
+                        } }).exec();
+                    }
+                    console.info('[LiveSupport] Topic received and queued:', data.chatId);
+                    this.broadcastSupportMessageToUser(data.chatId, senderId, botReply);
                 }
             } else if (isQueuedOrAssigned) {
                 // Suppress AI fallback while a live agent request is queued or assigned.
@@ -235,9 +246,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 // always persist and deliver a safe fallback if a provider or service call fails.
                 setTimeout(async () => {
                     try {
-                        const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
-                        this.server.to(data.chatId).emit('new_message', botReply);
-                        if (!client.rooms.has(data.chatId)) client.emit('new_message', botReply);
+                        const botReply = await Promise.race([
+                            this.chatService.handleSupportAIResponse(data.chatId, data.content),
+                            new Promise((_, reject) => setTimeout(() => reject(new Error('Support AI response timed out')), 12000)),
+                        ]);
+                        this.broadcastSupportMessageToUser(data.chatId, senderId, botReply);
                     } catch (error) {
                         console.error('[SupportChat] AI reply failed; sending fallback:', error);
                         try {
@@ -249,8 +262,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                                     : 'Your message was received, but automated support is temporarily unavailable. Please request a Live Agent.',
                                 'text',
                             );
-                            this.server.to(data.chatId).emit('new_message', fallback);
-                            if (!client.rooms.has(data.chatId)) client.emit('new_message', fallback);
+                            this.broadcastSupportMessageToUser(data.chatId, senderId, fallback);
                         } catch (fallbackError) {
                             console.error('[SupportChat] Could not persist or deliver fallback reply:', fallbackError);
                         }
