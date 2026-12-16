@@ -102,10 +102,20 @@ export class ChatService implements OnModuleInit {
         }
 
         if (data.type === 'support') {
+            // Never reuse an Account Center thread as the user's dedicated Support chat.
+            // Older records may have been stored with type="support" before the channels
+            // were separated, so exclude them by channel, initiator, and legacy display name.
             const existing = await this.chatModel.findOne({
                 type: 'support',
                 participants: { $in: [uId] },
-                "supportMeta.status": { $in: ['open', 'pending'] }
+                "supportMeta.status": { $in: ['open', 'pending'] },
+                "supportMeta.channel": { $ne: 'account-center' },
+                name: { $ne: 'FemoSpace Account Center' },
+                $or: [
+                    { "supportMeta.initiatedByAdminId": { $exists: false } },
+                    { "supportMeta.initiatedByAdminId": null },
+                    { "supportMeta.initiatedByAdminId": '' },
+                ],
             });
             if (existing) return existing;
         }
@@ -124,6 +134,7 @@ export class ChatService implements OnModuleInit {
             name: 'FemoSpace Support',
             supportMeta: {
                 isSupport: true,
+                channel: 'support',
                 status: 'open',
                 createdFrom: 'system'
             }
@@ -184,7 +195,7 @@ export class ChatService implements OnModuleInit {
         const chat = await this.chatModel.findOne({ _id: chatId, type: 'support' }).select('_id supportMeta').exec();
         if (!chat) throw new NotFoundException('Support conversation not found');
 
-        const containsSinhala = /[\\u0D80-\\u0DFF]/.test(content);
+        const containsSinhala = /[\u0D80-\u0DFF]/.test(content);
         const languageInstruction = containsSinhala
             ? 'The user is writing in Sinhala. You MUST reply entirely in natural, clear Sinhala. Do not use Indonesian, Malay, or English unless the user explicitly requests translation or uses those languages.'
             : 'Reply in the same language as the user message. Do not guess a different language.';
@@ -256,6 +267,10 @@ export class ChatService implements OnModuleInit {
 
         if (!answer) {
             answer = 'දැනට ස්වයංක්‍රීය සහාය ලබාගැනීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න, නැතහොත් ටික වේලාවකින් නැවත උත්සාහ කරන්න.';
+        }
+        // Do not send a non-Sinhala provider response to a Sinhala-speaking user.
+        if (containsSinhala && !/[\u0D80-\u0DFF]/.test(answer)) {
+            answer = 'ඔබගේ ප්‍රශ්නයට සිංහලෙන් පිළිතුරක් ලබාදීමට දැනට අපහසුයි. කරුණාකර ටික වේලාවකින් නැවත උත්සාහ කරන්න, නැතහොත් Live Support Agent සහාය ඉල්ලන්න.';
         }
         return this.sendMessage('system_support_bot', chatId, answer, 'text');
     }
