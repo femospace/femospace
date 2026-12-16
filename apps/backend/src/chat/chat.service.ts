@@ -121,7 +121,7 @@ export class ChatService implements OnModuleInit {
         return this.createChat(userId, {
             participants: [userId],
             type: 'support',
-            name: 'Femo Support Bot',
+            name: 'FemoSpace Support',
             supportMeta: {
                 isSupport: true,
                 status: 'open',
