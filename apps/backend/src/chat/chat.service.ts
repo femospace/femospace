@@ -230,7 +230,7 @@ export class ChatService implements OnModuleInit {
         // Providers are deliberately called ONE AT A TIME. A provider is skipped
         // when its key is absent; quota/rate-limit/server errors move to the next.
         // This avoids burning all three daily quotas on a single user message.
-        const prompt = systemPrompt + '\\n\\nUser question: ' + String(content || '').slice(0, 8000);
+        const prompt = systemPrompt + '\n\nUser question: ' + String(content || '').slice(0, 8000);
         const providerErrors: string[] = [];
         let answer = '';
 
@@ -326,10 +326,13 @@ export class ChatService implements OnModuleInit {
                     : 'Your message has been received. The automated support providers are temporarily unavailable. Please request a Live Agent; your message has been saved.';
         }
 
-        if (containsSinhala && !/[\\u0D80-\\u0DFF]/.test(answer)) {
+        if (containsSinhala && !/[\u0D80-\u0DFF]/.test(answer)) {
             answer = 'ඔබගේ ප්‍රශ්නයට සිංහලෙන් පිළිතුරු සකස් කිරීමට දැනට අපහසුයි. කරුණාකර Live Support Agent සහාය ඉල්ලන්න.';
-        } else if (containsTamil && !/[\\u0B80-\\u0BFF]/.test(answer)) {
+        } else if (containsTamil && !/[\u0B80-\u0BFF]/.test(answer)) {
             answer = 'உங்கள் கேள்விக்கு தமிழில் பதிலளிக்க தற்போது முடியவில்லை. தயவுசெய்து நேரடி ஆதரவு முகவரைக் கோரவும்.';
+        } else if (/[A-Za-z]/.test(content) && /[\u0D80-\u0DFF]/.test(answer)) {
+            answer = 'Thank you for contacting FemoSpace Support. I have received your message. Please describe the issue and I will help you.';
+        }
         }
         return this.sendMessage('system_support_bot', chatId, answer, 'text');
     }
