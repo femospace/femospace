@@ -154,10 +154,46 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
 
         if (chat && chat.type === 'support' && !chat.supportMeta?.assignedAdminId) {
-            setTimeout(async () => {
-                const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
+            const currentUserMessageCount = await this.messageModel.countDocuments({ chatId: data.chatId, senderId });
+            const userText = String(data.content || '');
+            const sinhala = /[\\u0D80-\\u0DFF]/.test(userText);
+            const tamil = /[\\u0B80-\\u0BFF]/.test(userText);
+            const isAwaitingTopic = chat.supportMeta?.liveAgentState === 'awaiting_topic';
+
+            if (isAwaitingTopic) {
+                await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
+                    'supportMeta.liveAgentState': 'queued',
+                    'supportMeta.status': 'pending',
+                    'supportMeta.liveAgentTopic': userText.slice(0, 500),
+                    'supportMeta.liveAgentRequestedAt': new Date(),
+                    'supportMeta.isSupport': true,
+                } }).exec();
+                const waitingText = sinhala
+                    ? 'හරි, මෙම චැට් එකේ රැඳී සිටින්න. අපගේ නිලධාරියෙකු ඔබ සමඟ සම්බන්ධ වන තෙක් කරුණාකර රැඳී සිටින්න.'
+                    : tamil
+                        ? 'சரி, எங்கள் ஆதரவு அதிகாரி உங்களைத் தொடர்புகொள்ளும் வரை இந்த அரட்டையில் காத்திருக்கவும்.'
+                        : 'Alright, please stay in this chat while a FemoSpace support agent joins you.';
+                const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, waitingText, 'text');
                 this.server.to(data.chatId).emit('new_message', botReply);
-            }, 1000);
+            } else if (currentUserMessageCount === 3) {
+                await this.chatModel.updateOne({ _id: data.chatId }, { $set: {
+                    'supportMeta.liveAgentState': 'awaiting_topic',
+                    'supportMeta.status': 'open',
+                    'supportMeta.isSupport': true,
+                } }).exec();
+                const question = sinhala
+                    ? 'ඔබට කුමන දෙයක් සම්බන්ධවද සහය අවශ්‍ය? කරුණාකර විස්තර කරන්න.'
+                    : tamil
+                        ? 'எந்த விஷயத்தில் உங்களுக்கு உதவி தேவை? தயவுசெய்து விவரிக்கவும்.'
+                        : 'What do you need help with? Please tell us a little more.';
+                const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, question, 'text');
+                this.server.to(data.chatId).emit('new_message', botReply);
+            } else {
+                setTimeout(async () => {
+                    const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
+                    this.server.to(data.chatId).emit('new_message', botReply);
+                }, 1000);
+            }
         }
         return message;
     }
