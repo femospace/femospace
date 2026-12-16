@@ -228,7 +228,16 @@ export class SupportAdminController {
     chat.supportMeta = { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', resolution: action, resolvedAt: new Date(), resolvedBy: adminId } as any;
     await chat.save();
     this.gateway.broadcastSupportMessage(chatId, message);
-    if (participantId && Types.ObjectId.isValid(participantId)) await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Support conversation closed', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+    // Closing the conversation must not fail just because the optional push/in-app
+    // notification provider is temporarily unavailable. The chat message itself is
+    // persisted and broadcast above, so treat notification delivery as best-effort.
+    if (participantId && Types.ObjectId.isValid(participantId)) {
+      try {
+        await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Support conversation closed', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+      } catch (notificationError) {
+        console.error('[LiveSupport] Conversation closed, but notification delivery failed', notificationError);
+      }
+    }
     return { success: true, chatId, status: 'resolved', resolution: action, message };
   }
 
