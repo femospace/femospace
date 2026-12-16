@@ -162,7 +162,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.server.to(data.chatId).emit('new_message', message);
 
 
-        if (chat && ['support', 'account-center'].includes(chat.type) && !chat.supportMeta?.assignedAdminId) {
+        if (chat && ['support', 'account-center'].includes(chat.type) && (!chat.supportMeta?.assignedAdminId || chat.supportMeta?.liveAgentState === 'resolved')) {
             const userText = String(data.content || '').trim();
             const normalizedText = userText.toLowerCase();
             const sinhala = /[\u0D80-\u0DFF]/.test(userText);
@@ -230,7 +230,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                     // Deliver directly as well in case the client has not joined the Socket.IO chat room.
                     if (!client.rooms.has(data.chatId)) client.emit('new_message', botReply);
                 }
-            } else if (chat.type === 'support') {
+            } else if (['support', 'account-center'].includes(chat.type)) {
                 // Run AI response independently from the user's send acknowledgement, but
                 // always persist and deliver a safe fallback if a provider or service call fails.
                 setTimeout(async () => {
@@ -244,7 +244,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                             const fallback = await this.chatService.sendMessage(
                                 'system_support_bot',
                                 data.chatId,
-                                /[\\u0D80-\\u0DFF]/.test(String(data.content || ''))
+                                Array.from(String(data.content || '')).some((char) => { const code = char.charCodeAt(0); return code >= 0x0D80 && code <= 0x0DFF; })
                                     ? 'ඔබගේ පණිවිඩය ලැබුණා. දැනට ස්වයංක්‍රීය පිළිතුරු සේවාවට සම්බන්ධ වීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න.'
                                     : 'Your message was received, but automated support is temporarily unavailable. Please request a Live Agent.',
                                 'text',

@@ -232,8 +232,11 @@ export class SupportAdminController {
     const content = this.getResolutionMessage(language, action, firstName);
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
-    chat.supportMeta = { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', resolution: action, resolvedAt: new Date(), resolvedBy: adminId } as any;
+    chat.supportMeta = { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', liveAgentRequestCount: 0, resolution: action, resolvedAt: new Date(), resolvedBy: adminId } as any;
     await chat.save();
+    // Release the previous agent assignment so the user can continue using this
+    // same Support / Account Center chat and request another live agent later.
+    await this.chats.updateOne({ _id: chatId }, { $unset: { 'supportMeta.assignedAdminId': 1 }, $set: { 'supportMeta.liveAgentRequestCount': 0 } }).exec();
     this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
     // Closing the conversation must not fail just because the optional push/in-app
     // notification provider is temporarily unavailable. The chat message itself is
