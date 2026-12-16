@@ -244,7 +244,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                             const fallback = await this.chatService.sendMessage(
                                 'system_support_bot',
                                 data.chatId,
-                                /[\\u0D80-\\u0DFF]/.test(String(data.content || ''))
+                                Array.from(String(data.content || '')).some((char) => { const code = char.charCodeAt(0); return code >= 0x0D80 && code <= 0x0DFF; })
                                     ? 'ඔබගේ පණිවිඩය ලැබුණා. දැනට ස්වයංක්‍රීය පිළිතුරු සේවාවට සම්බන්ධ වීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න.'
                                     : 'Your message was received, but automated support is temporarily unavailable. Please request a Live Agent.',
                                 'text',
