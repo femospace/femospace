@@ -156,13 +156,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         if (chat && ['support', 'account-center'].includes(chat.type) && !chat.supportMeta?.assignedAdminId) {
             const userText = String(data.content || '').trim();
             const normalizedText = userText.toLowerCase();
-            const sinhala = /[\\u0D80-\\u0DFF]/.test(userText);
-            const tamil = /[\\u0B80-\\u0BFF]/.test(userText);
+            const sinhala = /[\u0D80-\u0DFF]/.test(userText);
+            const tamil = /[\u0B80-\u0BFF]/.test(userText);
             const isAwaitingTopic = chat.supportMeta?.liveAgentState === 'awaiting_topic';
             const isQueuedOrAssigned = ['queued', 'assigned'].includes(String(chat.supportMeta?.liveAgentState || ''));
-            const isLiveAgentRequest = /\\b(live\\s*agent|human\\s*agent|real\\s*person|talk\\s*to\\s*(a\\s*)?(person|agent)|speak\\s*to\\s*(a\\s*)?(person|agent)|live\\s*support|customer\\s*service\\s*agent)\\b/i.test(normalizedText)
-                || /(ලයිව්\\s*ඒජන්ට්|live\\s*agen|සජීවී\\s*(සහාය|නිලධාරී)|සහාය\\s*නිලධාරී|නිලධාරියෙකු\\s*සම්බන්ධ|කෙනෙක්\\s*එක්ක\\s*කතා)/i.test(userText)
-                || /(நேரடி\\s*முகவர்|மனித\\s*முகவர்|ஆதரவு\\s*அதிகாரி)/i.test(userText);
+            const isLiveAgentRequest = /\b(live\s*agent|human\s*agent|real\s*person|talk\s*to\s*(a\s*)?(person|agent)|speak\s*to\s*(a\s*)?(person|agent)|live\s*support|customer\s*service\s*agent)\b/i.test(normalizedText)
+                || /(ලයිව්\s*ඒජන්ට්|live\s*agen|සජීවී\s*(සහාය|නිලධාරී)|සහාය\s*නිලධාරී|නිලධාරියෙකු\s*සම්බන්ධ|කෙනෙක්\s*එක්ක\s*කතා)/i.test(userText)
+                || /(நேரடி\s*முகவர்|மனித\s*முகவர்|ஆதரவு\s*அதிகாரி)/i.test(userText);
 
             if (isAwaitingTopic) {
                 const queued = await this.chatModel.findOneAndUpdate(
