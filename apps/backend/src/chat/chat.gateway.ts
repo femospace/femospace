@@ -184,6 +184,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                             : 'Alright, please stay in this chat until a support agent joins.';
                     const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, waitingText, 'text');
                     this.server.to(data.chatId).emit('new_message', botReply);
+                    // Deliver directly as well in case the client has not joined the Socket.IO chat room.
+                    client.emit('new_message', botReply);
                 }
             } else if (isQueuedOrAssigned) {
                 // Suppress AI fallback while a live agent request is queued or assigned.
@@ -206,6 +208,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                             : 'What assistance do you need?';
                     const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, question, 'text');
                     this.server.to(data.chatId).emit('new_message', botReply);
+                    // Deliver directly as well in case the client has not joined the Socket.IO chat room.
+                    client.emit('new_message', botReply);
                 } else {
                     const reminder = sinhala
                         ? 'ඔබගේ Live Agent ඉල්ලීම සටහන් කළා. Live Agent වෙත යොමු වීමට ඉල්ලීම තුන්වන වරටත් කරන්න.'
@@ -214,11 +218,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                             : 'Your live-agent request has been noted. The handoff will begin on your third live-agent request.';
                     const botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, reminder, 'text');
                     this.server.to(data.chatId).emit('new_message', botReply);
+                    // Deliver directly as well in case the client has not joined the Socket.IO chat room.
+                    client.emit('new_message', botReply);
                 }
             } else if (chat.type === 'support') {
                 setTimeout(async () => {
                     const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
                     this.server.to(data.chatId).emit('new_message', botReply);
+                    // Deliver directly as well in case the client has not joined the Socket.IO chat room.
+                    client.emit('new_message', botReply);
                 }, 1000);
             }
         }
