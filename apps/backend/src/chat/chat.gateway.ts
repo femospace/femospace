@@ -12,6 +12,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { Chat, ChatDocument, Message, MessageDocument } from './schemas/chat.schema';
 import { ChatService } from './chat.service';
 
 @WebSocketGateway({
@@ -50,6 +51,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 return;
             }
             client.data.userId = userId;
+            client.data.adminRole = payload?.adminRole || null;
             // Refresh persisted activity as soon as an authenticated socket connects.
             await this.userModel.updateOne({ _id: userId }, { $set: { lastSeenAt: new Date() } }).exec();
             const sockets = this.userSocketMap.get(userId) || new Set<string>();
@@ -96,7 +98,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     @SubscribeMessage('join_chat')
     async handleJoinChat(@ConnectedSocket() client: Socket, @MessageBody() data: { chatId: string }) {
-        await this.chatService.assertMember(data.chatId, client.data.userId);
+        if (client.data.adminRole) {
+            const chat = await this.chatModel.findById(data.chatId).select('type supportMeta').lean().exec();
+            const roleAllowed = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MANAGER_1', 'MANAGER_2', 'CEO', 'SUPPORT_AGENT'].includes(client.data.adminRole);
+            const assigned = String(chat?.supportMeta?.assignedAdminId || chat?.supportMeta?.initiatedByAdminId || '') === String(client.data.userId);
+            if (!chat || !roleAllowed || !(['support', 'account-center'].includes(chat.type)) || (!assigned && client.data.adminRole !== 'SUPER_ADMIN')) {
+                return { status: 'forbidden' };
+            }
+        } else {
+            await this.chatService.assertMember(data.chatId, client.data.userId);
+        }
         await client.join(data.chatId);
         return { status: 'joined', chatId: data.chatId };
     }
@@ -107,13 +118,28 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         @MessageBody() data: { chatId: string; content: string; type?: string; metadata?: any }
     ) {
         const senderId = client.data.userId;
-        const message = await this.chatService.sendMessage(
-            senderId,
-            data.chatId,
-            data.content,
-            data.type || 'text',
-            data.metadata
-        );
+        let message: any;
+        if (client.data.adminRole) {
+            const chat = await this.chatModel.findById(data.chatId).exec();
+            const roleAllowed = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MANAGER_1', 'MANAGER_2', 'CEO', 'SUPPORT_AGENT'].includes(client.data.adminRole);
+            const assigned = String(chat?.supportMeta?.assignedAdminId || chat?.supportMeta?.initiatedByAdminId || '') === String(senderId);
+            if (!chat || !roleAllowed || !(['support', 'account-center'].includes(chat.type)) || (!assigned && client.data.adminRole !== 'SUPER_ADMIN')) {
+                return { status: 'forbidden' };
+            }
+            const content = String(data.content || '').trim();
+            if (!content || content.length > 5000) return { status: 'invalid_message' };
+            message = await this.messageModel.create({ chatId: data.chatId, senderId, content, type: data.type || 'text', metadata: data.metadata || {}, status: 'sent', seenBy: [] });
+            chat.lastMessage = { text: content, senderId, type: data.type || 'text', createdAt: new Date() } as any;
+            await chat.save();
+        } else {
+            message = await this.chatService.sendMessage(
+                senderId,
+                data.chatId,
+                data.content,
+                data.type || 'text',
+                data.metadata
+            );
+        }
         const chat = await this.chatService.getChatById(data.chatId);
         const recipientIds = (chat?.participants || []).map((id: any) => String(id)).filter((id: string) => id !== senderId);
         const joinedSockets = await this.server.in(data.chatId).fetchSockets();
