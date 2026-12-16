@@ -60,6 +60,7 @@ export class SupportAdminController {
         participants: [new Types.ObjectId(userId)],
         name: 'FemoSpace Account Center',
         admins: [adminId],
+        hiddenFor: [userId],
         supportMeta: { isSupport: false, channel: 'account-center', initiatedByAdminId: adminId, status: 'open', createdFrom: 'admin' },
       });
     }
@@ -84,7 +85,7 @@ export class SupportAdminController {
     if (!chat) throw new NotFoundException('Account Center conversation not found');
     if (String(chat.supportMeta?.initiatedByAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Account Center conversation not assigned to you');
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
-    if (chat) { chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any; await chat.save(); }
+    if (chat) { chat.hiddenFor = []; chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any; await chat.save(); }
     this.gateway.broadcastSupportMessage(chatId, message);
     const recipientId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
     if (recipientId) await this.notifications.createNotification({ userId: recipientId, type: 'message', category: 'system', title: 'New FemoSpace Account Center message', message: content.slice(0, 240), senderId: adminId, senderName: 'FemoSpace Account Center', entityType: 'chat', entityId: chatId, priority: 'high' });
