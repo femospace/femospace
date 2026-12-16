@@ -222,12 +222,31 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                     if (!client.rooms.has(data.chatId)) client.emit('new_message', botReply);
                 }
             } else if (chat.type === 'support') {
+                // Run AI response independently from the user's send acknowledgement, but
+                // always persist and deliver a safe fallback if a provider or service call fails.
                 setTimeout(async () => {
-                    const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
-                    this.server.to(data.chatId).emit('new_message', botReply);
-                    // Deliver directly as well in case the client has not joined the Socket.IO chat room.
-                    if (!client.rooms.has(data.chatId)) client.emit('new_message', botReply);
-                }, 1000);
+                    try {
+                        const botReply = await this.chatService.handleSupportAIResponse(data.chatId, data.content);
+                        this.server.to(data.chatId).emit('new_message', botReply);
+                        if (!client.rooms.has(data.chatId)) client.emit('new_message', botReply);
+                    } catch (error) {
+                        console.error('[SupportChat] AI reply failed; sending fallback:', error);
+                        try {
+                            const fallback = await this.chatService.sendMessage(
+                                'system_support_bot',
+                                data.chatId,
+                                /[\\u0D80-\\u0DFF]/.test(String(data.content || ''))
+                                    ? 'ඔබගේ පණිවිඩය ලැබුණා. දැනට ස්වයංක්‍රීය පිළිතුරු සේවාවට සම්බන්ධ වීමට නොහැකියි. කරුණාකර Live Agent සහාය ඉල්ලන්න.'
+                                    : 'Your message was received, but automated support is temporarily unavailable. Please request a Live Agent.',
+                                'text',
+                            );
+                            this.server.to(data.chatId).emit('new_message', fallback);
+                            if (!client.rooms.has(data.chatId)) client.emit('new_message', fallback);
+                        } catch (fallbackError) {
+                            console.error('[SupportChat] Could not persist or deliver fallback reply:', fallbackError);
+                        }
+                    }
+                }, 500);
             }
         }
         return message;
