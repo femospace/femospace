@@ -17,7 +17,7 @@ import { ChatService } from './chat.service';
 
 @WebSocketGateway({
     cors: {
-        origin: [process.env.FRONTEND_URL, 'https://femospace.space', 'https://www.femospace.space'].filter(Boolean),
+        origin: [process.env.FRONTEND_URL, 'https://femospace.space', 'https://www.femospace.space', 'https://femospace-admin.pages.dev'].filter(Boolean),
         credentials: true,
     },
 })
