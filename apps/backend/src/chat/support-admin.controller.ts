@@ -22,6 +22,30 @@ export class SupportAdminController {
     private readonly notifications: NotificationsService,
   ) {}
 
+  private async getUserMessageLanguage(chatId: string, userId: string): Promise<'si' | 'ta' | 'en'> {
+    const latestUserMessage = await this.messages.findOne({ chatId, senderId: userId }).sort({ createdAt: -1 }).select('content').lean().exec();
+    const text = String(latestUserMessage?.content || '');
+    if (/[\u0D80-\u0DFF]/.test(text)) return 'si';
+    if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
+    return 'en';
+  }
+
+  private getResolutionMessage(language: 'si' | 'ta' | 'en', action: 'submit' | 'reject', firstName: string): string {
+    if (language === 'si') {
+      return action === 'submit'
+        ? `FemoSpace Support සම්බන්ධ කරගත්තාට ස්තූතියි, ${firstName}. සුබ දවසක්!`
+        : `FemoSpace Support සම්බන්ධ කරගත් ${firstName}, ඔබව විසන්ධි වීම හේතුවෙන් හෝ එම ගැටලුව Support Team එකට විසඳීමට නොහැකි වීම හේතුවෙන් අපි කනගාටු වෙනවා. සුබ දවසක්!`;
+    }
+    if (language === 'ta') {
+      return action === 'submit'
+        ? `FemoSpace Support-ஐ தொடர்புகொண்டதற்கு நன்றி, ${firstName}. இனிய நாள் வாழ்த்துகள்!`
+        : `FemoSpace Support-ஐ தொடர்புகொண்ட ${firstName}, இணைப்பு துண்டிக்கப்பட்டதற்காக அல்லது உங்கள் பிரச்சினையை எங்கள் ஆதரவுக் குழுவால் தீர்க்க முடியாததற்காக வருந்துகிறோம். இனிய நாள் வாழ்த்துகள்!`;
+    }
+    return action === 'submit'
+      ? `Thank you for contacting FemoSpace Support, ${firstName}. Have a great day!`
+      : `We're sorry, ${firstName}. Your FemoSpace Support connection was interrupted, or our Support Team was unable to resolve your issue. Have a great day.`;
+  }
+
   private admin(req: any): string {
     const roleCandidates = [
       req.user?.adminRole,
@@ -197,9 +221,8 @@ export class SupportAdminController {
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
     const user = Types.ObjectId.isValid(participantId) ? await this.users.findById(participantId).select('username profile.firstName').lean().exec() : null;
     const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\s+/)[0];
-    const content = action === 'submit'
-      ? 'FemoSpace Support සම්බන්ධ කරගත්තාට ස්තූතියි, ' + firstName + '. සුබ දවසක්!'
-      : 'FemoSpace Support සම්බන්ධ කරගත් ' + firstName + ', ඔබව විසන්ධි වීම හේතුවෙන් හෝ එම ගැටලුව Support Team එකට විසඳීමට නොහැකි වීම හේතුවෙන් අපි කනගාටු වෙනවා. සුබ දවසක්!';
+    const language = await this.getUserMessageLanguage(chatId, participantId);
+    const content = this.getResolutionMessage(language, action, firstName);
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: action === 'submit' ? 'support-submitted' : 'support-rejected' }, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', resolution: action, resolvedAt: new Date(), resolvedBy: adminId } as any;
@@ -217,7 +240,12 @@ export class SupportAdminController {
     if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Only the assigned support agent can update this conversation');
     if (chat.supportMeta?.liveAgentState !== 'assigned') throw new BadRequestException('Accept this support request before confirming completion');
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
-    const content = 'ඔබට තවත් සහය අවශ්‍යද?';
+    const language = await this.getUserMessageLanguage(chatId, participantId);
+    const content = language === 'si'
+      ? 'ඔබට තවත් සහය අවශ්‍යද?'
+      : language === 'ta'
+        ? 'உங்களுக்கு மேலும் உதவி தேவையா?'
+        : 'Do you need any further assistance?';
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: 'support-completion-check' }, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), completionCheckSentAt: new Date() } as any;
