@@ -102,10 +102,20 @@ export class ChatService implements OnModuleInit {
         }
 
         if (data.type === 'support') {
+            // Never reuse an Account Center thread as the user's dedicated Support chat.
+            // Older records may have been stored with type="support" before the channels
+            // were separated, so exclude them by channel, initiator, and legacy display name.
             const existing = await this.chatModel.findOne({
                 type: 'support',
                 participants: { $in: [uId] },
-                "supportMeta.status": { $in: ['open', 'pending'] }
+                "supportMeta.status": { $in: ['open', 'pending'] },
+                "supportMeta.channel": { $ne: 'account-center' },
+                name: { $ne: 'FemoSpace Account Center' },
+                $or: [
+                    { "supportMeta.initiatedByAdminId": { $exists: false } },
+                    { "supportMeta.initiatedByAdminId": null },
+                    { "supportMeta.initiatedByAdminId": '' },
+                ],
             });
             if (existing) return existing;
         }
@@ -124,6 +134,7 @@ export class ChatService implements OnModuleInit {
             name: 'FemoSpace Support',
             supportMeta: {
                 isSupport: true,
+                channel: 'support',
                 status: 'open',
                 createdFrom: 'system'
             }
