@@ -177,9 +177,10 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         let chat = await this.chatService.getChatById(data.chatId);
         // A user reply after Submit/Reject starts a fresh AI-assisted exchange in
         // the same support thread. Clear terminal/live-agent metadata before routing.
+        const currentSupportMeta: any = chat?.supportMeta || {};
         if (chat && !client.data.adminRole && ['support', 'account-center'].includes(chat.type) &&
-            (chat.supportMeta?.status === 'resolved' || chat.supportMeta?.liveAgentState === 'resolved' ||
-             chat.supportMeta?.liveAgentState === 'rejected' || ['submit', 'reject'].includes(String(chat.supportMeta?.resolution || '')))) {
+            (currentSupportMeta.status === 'resolved' || currentSupportMeta.liveAgentState === 'resolved' ||
+             currentSupportMeta.liveAgentState === 'rejected' || ['submit', 'reject'].includes(String(currentSupportMeta.resolution || '')))) {
             await this.chatModel.updateOne({ _id: data.chatId }, {
                 $set: {
                     'supportMeta.status': 'open',
