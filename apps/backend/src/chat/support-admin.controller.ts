@@ -142,7 +142,7 @@ export class SupportAdminController {
 
   @Get('requests')
   async listRequests(@Req() req: any) {
-    const currentAdminId = this.admin(req);
+    this.admin(req);
     // Read-only listing. Enrich older records with the authoritative staff
     // service number so cards created before the JWT claim fix also display it.
     const rows: any[] = await this.chats.find({
