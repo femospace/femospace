@@ -150,11 +150,15 @@ export class SupportAdminController {
       await this.chats.updateMany({ _id: { $in: ids } }, { $set: { 'supportMeta.status': 'open', 'supportMeta.liveAgentState': 'rejected', 'supportMeta.liveRequestStatus': 'rejected', 'supportMeta.liveAgentRequestCount': 0 }, $unset: { 'supportMeta.resolvedAt': 1, 'supportMeta.resolvedBy': 1, 'supportMeta.assignedAdminId': 1 } }).exec();
       await this.messages.deleteMany({ chatId: { $in: ids.map((id: any) => String(id)) }, 'metadata.system': 'support-rejected' }).exec();
     }
+    // Queue membership is determined by the live-agent handoff state, not only
+    // by the legacy isSupport flag. Older support chats can have a valid queued
+    // handoff while that flag is missing or stale; excluding them hides requests
+    // even though the user has already received the waiting message.
     return this.chats.find({
       type: { $in: ['support', 'account-center'] },
-      'supportMeta.isSupport': true,
       $or: [
         { 'supportMeta.liveAgentState': { $in: ['queued', 'assigned', 'resolved'] } },
+        { 'supportMeta.liveRequestStatus': { $in: ['queued', 'assigned', 'resolved'] } },
         { 'supportMeta.resolution': { $in: ['submit', 'reject'] } },
       ],
     }).sort({ updatedAt: -1 }).limit(200).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
