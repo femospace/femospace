@@ -147,7 +147,7 @@ export class SupportAdminController {
       type: { $in: ['support', 'account-center'] },
       'supportMeta.isSupport': true,
       $or: [
-        { 'supportMeta.liveAgentState': { $in: ['queued', 'assigned', 'connected', 'resolved', 'rejected'] } },
+        { 'supportMeta.liveAgentState': { $in: ['queued', 'assigned', 'resolved'] } },
         { 'supportMeta.resolution': { $in: ['submit', 'reject'] } },
       ],
     }).sort({ updatedAt: -1 }).limit(200).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
