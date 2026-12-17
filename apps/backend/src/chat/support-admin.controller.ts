@@ -143,6 +143,13 @@ export class SupportAdminController {
   @Get('requests')
   async listRequests(@Req() req: any) {
     this.admin(req);
+    // Repair rejected requests written by the old flow as completed conversations.
+    const legacyRejected = await this.chats.find({ type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true, 'supportMeta.resolution': 'reject' }).select('_id').lean().exec();
+    if (legacyRejected.length) {
+      const ids = legacyRejected.map((item: any) => item._id);
+      await this.chats.updateMany({ _id: { $in: ids } }, { $set: { 'supportMeta.status': 'open', 'supportMeta.liveAgentState': 'rejected', 'supportMeta.liveRequestStatus': 'rejected', 'supportMeta.liveAgentRequestCount': 0 }, $unset: { 'supportMeta.resolvedAt': 1, 'supportMeta.resolvedBy': 1, 'supportMeta.assignedAdminId': 1 } }).exec();
+      await this.messages.deleteMany({ chatId: { $in: ids.map((id: any) => String(id)) }, 'metadata.system': 'support-rejected' }).exec();
+    }
     return this.chats.find({
       type: { $in: ['support', 'account-center'] },
       'supportMeta.isSupport': true,
@@ -240,37 +247,36 @@ export class SupportAdminController {
     const isSuperAdmin = [req.user?.adminRole, req.user?.role, ...(Array.isArray(req.user?.roles) ? req.user.roles : [])].some((value: unknown) => String(value || '').trim().toUpperCase().replace(/ /g, '_') === 'SUPER_ADMIN');
     if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && !isSuperAdmin) throw new ForbiddenException('Only the assigned support agent can close this conversation');
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
-    // Previous versions could mark the chat resolved before the final user-facing
-    // message/notification completed. Allow a retry on resolved chats and make it
-    // idempotent by checking the action-specific system message first.
-    const systemAction = action === 'submit' ? 'support-submitted' : 'support-rejected';
+    // Rejecting a live-agent request is not the same as completing the user's Support chat.
+    const systemAction = action === 'submit' ? 'support-submitted' : 'support-request-rejected';
     const existingActionMessage = await this.messages.findOne({ chatId, 'metadata.system': systemAction }).sort({ createdAt: -1 }).lean().exec();
-    if (existingActionMessage) {
-      return { success: true, chatId, status: 'resolved', resolution: action, message: existingActionMessage, alreadyCompleted: true };
-    }
+    if (existingActionMessage) return { success: true, chatId, status: action === 'submit' ? 'resolved' : 'open', resolution: action, message: existingActionMessage, alreadyCompleted: true };
     const user = Types.ObjectId.isValid(participantId) ? await this.users.findById(participantId).select('username profile.firstName').lean().exec() : null;
-    const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\s+/)[0];
+    const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\\s+/)[0];
     const language = await this.getUserMessageLanguage(chatId, participantId);
-    const content = this.getResolutionMessage(language, action, firstName);
+    const content = action === 'submit'
+      ? this.getResolutionMessage(language, action, firstName)
+      : language === 'si'
+        ? 'ඔබගේ Live Support agent ඉල්ලීම මේ අවස්ථාවේ පිළිගත නොහැකි විය. ඔබට මෙතැනින් FemoSpace Support සමඟ දිගටම පණිවිඩ හුවමාරු කළ හැකිය.'
+        : language === 'ta'
+          ? 'உங்கள் Live Support முகவர் கோரிக்கை தற்போது ஏற்கப்படவில்லை. இங்கே FemoSpace Support உடன் தொடர்ந்து பேசலாம்.'
+          : 'Your Live Support agent request was declined for now. You can continue messaging FemoSpace Support here.';
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
-    chat.supportMeta = { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', liveAgentRequestCount: 0, resolution: action, resolvedAt: new Date(), resolvedBy: adminId } as any;
+    chat.supportMeta = action === 'submit'
+      ? { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', liveAgentRequestCount: 0, resolution: action, resolvedAt: new Date(), resolvedBy: adminId }
+      : { ...(chat.supportMeta as any), status: 'open', liveAgentState: 'rejected', liveRequestStatus: 'rejected', liveAgentRequestCount: 0, resolution: action, rejectedAt: new Date(), rejectedBy: adminId };
     await chat.save();
-    // Release the previous agent assignment so the user can continue using this
-    // same Support / Account Center chat and request another live agent later.
     await this.chats.updateOne({ _id: chatId }, { $unset: { 'supportMeta.assignedAdminId': 1 }, $set: { 'supportMeta.liveAgentRequestCount': 0 } }).exec();
     this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
-    // Closing the conversation must not fail just because the optional push/in-app
-    // notification provider is temporarily unavailable. The chat message itself is
-    // persisted and broadcast above, so treat notification delivery as best-effort.
     if (participantId && Types.ObjectId.isValid(participantId)) {
       try {
-        await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Support conversation closed', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
+        await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Live Support request declined', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
       } catch (notificationError) {
-        console.error('[LiveSupport] Conversation closed, but notification delivery failed', notificationError);
+        console.error('[LiveSupport] Support action saved, but notification delivery failed', notificationError);
       }
     }
-    return { success: true, chatId, status: 'resolved', resolution: action, message };
+    return { success: true, chatId, status: action === 'submit' ? 'resolved' : 'open', resolution: action, message };
   }
 
   @Post(':chatId/confirm-completion')
