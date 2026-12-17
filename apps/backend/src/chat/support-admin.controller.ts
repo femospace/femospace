@@ -143,69 +143,46 @@ export class SupportAdminController {
   @Get('requests')
   async listRequests(@Req() req: any) {
     this.admin(req);
-    // A user can request a new live agent after an earlier request was rejected.
-    // The active state is authoritative: repair stale rejection fields so the
-    // Admin Inbox does not classify the newly queued request as rejected.
-    await this.chats.updateMany(
-      { type: { $in: ['support', 'account-center'] }, 'supportMeta.liveAgentState': 'queued' },
-      {
-        $set: { 'supportMeta.liveRequestStatus': 'queued', 'supportMeta.status': 'pending' },
-        $unset: {
-          'supportMeta.resolution': 1,
-          'supportMeta.rejectedAt': 1,
-          'supportMeta.rejectedBy': 1,
-          'supportMeta.resolvedAt': 1,
-          'supportMeta.resolvedBy': 1,
-          'supportMeta.assignedAdminId': 1,
-          'supportMeta.assignedAt': 1,
-          'supportMeta.agentJoinedAt': 1,
-          'supportMeta.assignedAdminName': 1,
-          'supportMeta.assignedAdminRole': 1,
-          'supportMeta.agentFirstName': 1,
-        },
-      },
-    ).exec();
-    await this.chats.updateMany(
-      { type: { $in: ['support', 'account-center'] }, 'supportMeta.liveAgentState': 'assigned' },
-      {
-        $set: { 'supportMeta.liveRequestStatus': 'assigned' },
-        $unset: {
-          'supportMeta.resolution': 1,
-          'supportMeta.rejectedAt': 1,
-          'supportMeta.rejectedBy': 1,
-          'supportMeta.resolvedAt': 1,
-          'supportMeta.resolvedBy': 1,
-        },
-      },
-    ).exec();
-    // Repair rejected requests written by the old flow as completed conversations.
-    const legacyRejected = await this.chats.find({ type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true, 'supportMeta.resolution': 'reject', 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] }, 'supportMeta.liveRequestStatus': { $nin: ['queued', 'assigned'] } }).select('_id').lean().exec();
-    if (legacyRejected.length) {
-      const ids = legacyRejected.map((item: any) => item._id);
-      await this.chats.updateMany({ _id: { $in: ids } }, { $set: { 'supportMeta.status': 'open', 'supportMeta.liveAgentState': 'rejected', 'supportMeta.liveRequestStatus': 'rejected', 'supportMeta.liveAgentRequestCount': 0 }, $unset: { 'supportMeta.resolvedAt': 1, 'supportMeta.resolvedBy': 1, 'supportMeta.assignedAdminId': 1 } }).exec();
-      await this.messages.deleteMany({ chatId: { $in: ids.map((id: any) => String(id)) }, 'metadata.system': 'support-rejected' }).exec();
-    }
-    // Queue membership is determined by the live-agent handoff state, not only
-    // by the legacy isSupport flag. Older support chats can have a valid queued
-    // handoff while that flag is missing or stale; excluding them hides requests
-    // even though the user has already received the waiting message.
+    // Read-only listing: never repair or unset support metadata during a GET.
+    // Status changes and audit history are written by the action endpoints so
+    // refreshing the Inbox cannot erase accepted/submitted/rejected records.
     return this.chats.find({
       type: { $in: ['support', 'account-center'] },
       $or: [
-        { 'supportMeta.liveAgentState': { $in: ['queued', 'assigned', 'resolved'] } },
-        { 'supportMeta.liveRequestStatus': { $in: ['queued', 'assigned', 'resolved'] } },
+        { 'supportMeta.liveAgentState': { $in: ['queued', 'assigned', 'resolved', 'rejected'] } },
+        { 'supportMeta.liveRequestStatus': { $in: ['queued', 'assigned', 'resolved', 'rejected'] } },
         { 'supportMeta.resolution': { $in: ['submit', 'reject'] } },
       ],
-    }).sort({ updatedAt: -1 }).limit(200).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
+    }).sort({ updatedAt: -1 }).limit(500)
+      .populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl')
+      .lean().exec();
   }
 
   @Post(':chatId/accept')
   async acceptRequest(@Req() req: any, @Param('chatId') chatId: string) {
     const adminId = this.admin(req);
     if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
+    const acceptedAt = new Date();
+    const adminFullName = [req.user?.firstName, req.user?.lastName].map((v: any) => String(v || '').trim()).filter(Boolean).join(' ') || String(req.user?.fullName || req.user?.name || 'FemoSpace Support');
+    const adminServiceNumber = String(req.user?.serviceNumber || req.user?.staff?.serviceNumber || '');
+    const adminServiceType = String(req.user?.jobTitle || req.user?.department || req.user?.adminRole || req.user?.role || 'Support Agent');
+    const adminRole = String(req.user?.adminRole || req.user?.role || (Array.isArray(req.user?.roles) ? req.user.roles[0] : '') || 'SUPPORT_AGENT');
     const chat = await this.chats.findOneAndUpdate(
       { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.liveAgentState': 'queued' },
-      { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveAgentState': 'assigned', 'supportMeta.assignedAt': new Date(), hiddenFor: [] } },
+      {
+        $set: {
+          'supportMeta.assignedAdminId': adminId,
+          'supportMeta.liveAgentState': 'assigned',
+          'supportMeta.liveRequestStatus': 'assigned',
+          'supportMeta.assignedAt': acceptedAt,
+          'supportMeta.assignedAdminName': adminFullName,
+          'supportMeta.assignedAdminServiceNumber': adminServiceNumber,
+          'supportMeta.assignedAdminServiceType': adminServiceType,
+          'supportMeta.assignedAdminRole': adminRole,
+          hiddenFor: [],
+        },
+        $push: { 'supportMeta.history': { action: 'accepted', at: acceptedAt, adminId, adminFullName, serviceNumber: adminServiceNumber, serviceType: adminServiceType } },
+      },
       { new: true },
     ).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').exec();
     if (!chat) throw new NotFoundException('Support request is no longer available');
@@ -224,10 +201,7 @@ export class SupportAdminController {
         : `Hi ${String(participant?.profile?.firstName || participant?.username || 'there').trim().split(/\\s+/)[0]}, welcome to FemoSpace Support. I'm ${adminFirstName} from the Support Team. What can I help you with?`;
     const welcome = await this.messages.create({ chatId, senderId: adminId, content: greeting, type: 'text', metadata: { system: 'support-agent-joined' }, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: greeting, senderId: adminId, type: 'text', createdAt: new Date() } as any;
-    const adminLastName = String(req.user?.lastName || '').trim();
-    const adminFullName = [adminFirstName, adminLastName].filter(Boolean).join(' ');
-    const adminRole = String(req.user?.adminRole || req.user?.role || (Array.isArray(req.user?.roles) ? req.user.roles[0] : '') || 'SUPPORT_AGENT');
-    chat.supportMeta = { ...(chat.supportMeta as any), agentJoinedAt: new Date(), agentFirstName: adminFirstName, assignedAdminName: adminFullName, assignedAdminRole: adminRole } as any;
+    chat.supportMeta = { ...(chat.supportMeta as any), agentJoinedAt: new Date(), agentFirstName: adminFirstName, assignedAdminName: adminFullName, assignedAdminServiceNumber: adminServiceNumber, assignedAdminServiceType: adminServiceType, assignedAdminRole: adminRole } as any;
     await chat.save();
     this.gateway.broadcastSupportMessageToUser(chatId, userId, welcome);
     if (userId && Types.ObjectId.isValid(userId)) {
@@ -304,9 +278,18 @@ export class SupportAdminController {
     const terminalFields = action === 'submit'
       ? { 'supportMeta.status': 'resolved', 'supportMeta.liveAgentState': 'resolved', 'supportMeta.liveRequestStatus': 'resolved', 'supportMeta.liveAgentRequestCount': 0, 'supportMeta.resolution': 'submit', 'supportMeta.resolvedAt': now, 'supportMeta.resolvedBy': adminId }
       : { 'supportMeta.status': 'open', 'supportMeta.liveAgentState': 'rejected', 'supportMeta.liveRequestStatus': 'rejected', 'supportMeta.liveAgentRequestCount': 0, 'supportMeta.resolution': 'reject', 'supportMeta.rejectedAt': now, 'supportMeta.rejectedBy': adminId };
+    const adminFullName = [req.user?.firstName, req.user?.lastName].map((v: any) => String(v || '').trim()).filter(Boolean).join(' ') || String(req.user?.fullName || req.user?.name || 'FemoSpace Support');
+    const adminServiceNumber = String(req.user?.serviceNumber || req.user?.staff?.serviceNumber || '');
+    const adminServiceType = String(req.user?.jobTitle || req.user?.department || req.user?.adminRole || req.user?.role || 'Support Agent');
+    const adminRole = String(req.user?.adminRole || req.user?.role || (Array.isArray(req.user?.roles) ? req.user.roles[0] : '') || 'SUPPORT_AGENT');
+    const auditEvent = { action, at: now, adminId, adminFullName, serviceNumber: adminServiceNumber, serviceType: adminServiceType };
     await this.chats.updateOne(
       { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true },
-      { $set: { ...terminalFields, hiddenFor: [], lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: now } }, $unset: { 'supportMeta.assignedAdminId': 1 } },
+      {
+        $set: { ...terminalFields, hiddenFor: [], lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: now }, 'supportMeta.lastActionAdminName': adminFullName, 'supportMeta.lastActionAdminServiceNumber': adminServiceNumber, 'supportMeta.lastActionAdminServiceType': adminServiceType, 'supportMeta.lastActionAdminRole': adminRole },
+        $push: { 'supportMeta.history': auditEvent },
+        $unset: { 'supportMeta.assignedAdminId': 1 },
+      },
     ).exec();
 
     // Always persist a fresh user-visible action message. Reusing an older
