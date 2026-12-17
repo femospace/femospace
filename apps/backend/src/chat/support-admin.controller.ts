@@ -142,11 +142,10 @@ export class SupportAdminController {
 
   @Get('requests')
   async listRequests(@Req() req: any) {
-    this.admin(req);
-    // Read-only listing: never repair or unset support metadata during a GET.
-    // Status changes and audit history are written by the action endpoints so
-    // refreshing the Inbox cannot erase accepted/submitted/rejected records.
-    return this.chats.find({
+    const currentAdminId = this.admin(req);
+    // Read-only listing. Enrich older records with the authoritative staff
+    // service number so cards created before the JWT claim fix also display it.
+    const rows: any[] = await this.chats.find({
       type: { $in: ['support', 'account-center'] },
       $or: [
         { 'supportMeta.liveAgentState': { $in: ['queued', 'assigned', 'resolved', 'rejected'] } },
@@ -156,6 +155,36 @@ export class SupportAdminController {
     } as any).sort({ updatedAt: -1 }).limit(500)
       .populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl')
       .lean().exec();
+    const staffIds = [...new Set(rows.flatMap((row: any) => {
+      const meta = row.supportMeta || {};
+      return [meta.assignedAdminId, meta.lastActionAdminId, meta.resolvedBy, meta.rejectedBy,
+        ...(Array.isArray(meta.history) ? meta.history.map((event: any) => event.adminId) : [])];
+    }).map((id: any) => String(id || '')).filter((id: string) => Types.ObjectId.isValid(id)))];
+    const staff = staffIds.length
+      ? await this.connection.collection('staff').find({ _id: { $in: staffIds.map(id => new Types.ObjectId(id)) } }).project({ serviceNumber: 1, firstName: 1, lastName: 1, role: 1, department: 1, jobTitle: 1 }).toArray()
+      : [];
+    const staffMap = new Map(staff.map((employee: any) => [String(employee._id), employee]));
+    return rows.map((row: any) => {
+      const meta = row.supportMeta || {};
+      const resolveNumber = (id: any) => {
+        const key = String(id || '');
+        if (key === 'femospace-super-admin') return process.env.ADMIN_SERVICE_NUMBER || '';
+        return String((staffMap.get(key) as any)?.serviceNumber || '');
+      };
+      const assignedNumber = meta.assignedAdminServiceNumber || resolveNumber(meta.assignedAdminId);
+      const history = Array.isArray(meta.history) ? meta.history.map((event: any) => ({
+        ...event,
+        serviceNumber: event.serviceNumber || resolveNumber(event.adminId),
+      })) : [];
+      const latestActionId = meta.lastActionAdminId || meta.resolvedBy || meta.rejectedBy;
+      const lastNumber = meta.lastActionAdminServiceNumber || resolveNumber(latestActionId);
+      return { ...row, supportMeta: {
+        ...meta,
+        assignedAdminServiceNumber: assignedNumber || undefined,
+        lastActionAdminServiceNumber: lastNumber || undefined,
+        history,
+      } };
+    });
   }
 
   @Post(':chatId/accept')
