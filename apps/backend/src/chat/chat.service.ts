@@ -153,43 +153,85 @@ export class ChatService implements OnModuleInit {
             chat = await this.createSupportChat(userId);
         }
 
-        if (['awaiting_topic', 'queued', 'assigned'].includes(String(chat.supportMeta?.liveAgentState || ''))) {
+        const currentState = String(chat.supportMeta?.liveAgentState || '');
+        // A request already waiting for an agent or currently assigned is idempotent:
+        // do not create duplicate queue entries when the user taps Submit twice.
+        if (['queued', 'assigned'].includes(currentState)) {
             return {
                 chat,
                 requestCount: Number(chat.supportMeta?.liveAgentRequestCount || 0),
-                showTopicPrompt: chat.supportMeta?.liveAgentState === 'awaiting_topic',
-                requestStatus: chat.supportMeta?.liveAgentState,
-                topic,
+                showLiveAgentOffer: false,
+                requestStatus: currentState,
+                topic: String(chat.supportMeta?.liveAgentTopic || topic),
             };
         }
 
-        const updated = await this.chatModel.findOneAndUpdate(
-            { _id: chat._id, 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] } },
+        const requestedAt = new Date();
+        const queued = await this.chatModel.findOneAndUpdate(
+            { _id: chat._id, participants: new Types.ObjectId(userId), type: { $in: ['support', 'account-center'] } },
             {
                 $inc: { 'supportMeta.liveAgentRequestCount': 1 },
-                $set: { 'supportMeta.isSupport': true, 'supportMeta.channel': chat.type === 'account-center' ? 'account-center' : 'support' },
+                $set: {
+                    'supportMeta.isSupport': true,
+                    'supportMeta.channel': chat.type === 'account-center' ? 'account-center' : 'support',
+                    'supportMeta.liveAgentState': 'queued',
+                    'supportMeta.liveRequestStatus': 'queued',
+                    'supportMeta.status': 'pending',
+                    'supportMeta.liveAgentTopic': topic,
+                    'supportMeta.liveAgentRequestedAt': requestedAt,
+                    hiddenFor: [],
+                },
+                $unset: {
+                    'supportMeta.liveAgentTopicExpiresAt': 1,
+                    'supportMeta.resolution': 1,
+                    'supportMeta.rejectedAt': 1,
+                    'supportMeta.rejectedBy': 1,
+                    'supportMeta.resolvedAt': 1,
+                    'supportMeta.resolvedBy': 1,
+                    'supportMeta.assignedAdminId': 1,
+                    'supportMeta.assignedAt': 1,
+                    'supportMeta.agentJoinedAt': 1,
+                    'supportMeta.assignedAdminName': 1,
+                    'supportMeta.assignedAdminRole': 1,
+                    'supportMeta.agentFirstName': 1,
+                },
             },
             { new: true },
         ).exec();
-        const nextCount = Number(updated?.supportMeta?.liveAgentRequestCount || 0);
-        if (nextCount >= 3) {
-            await this.chatModel.updateOne({ _id: chat._id }, { $set: {
-                'supportMeta.liveAgentState': 'awaiting_topic',
-                'supportMeta.status': 'open',
-            } }).exec();
-            const lastUserMessage: any = await this.messageModel.findOne({ chatId: String(chat._id), senderId: userId }).sort({ createdAt: -1 }).lean().exec();
-            const text = String(lastUserMessage?.content || '');
-            const sinhala = /[\u0D80-\u0DFF]/.test(text);
-            const tamil = /[\u0B80-\u0BFF]/.test(text);
-            const question = 'What assistance do you need?';
-            await this.sendMessage('system_support_bot', String(chat._id), question, 'text');
+
+        if (!queued) throw new NotFoundException('Support conversation not found');
+
+        // Keep the selected topic visible in the same FemoSpace Support transcript
+        // that the Admin Inbox opens; the queue itself is backed by supportMeta above.
+        const firstName = String((await this.userModel.findById(userId).select('profile.firstName username').lean().exec())?.profile?.firstName || 'there').trim().split(/\\s+/)[0] || 'there';
+        const waitingText = `Hi ${firstName}, your live support request has been sent. Topic: ${topic}. Please stay in this chat until a support agent joins.`;
+        try {
+            const systemMessage = await this.messageModel.create({
+                chatId: String(queued._id),
+                senderId: 'system_support_bot',
+                content: waitingText,
+                type: 'text',
+                metadata: { system: 'live-agent-request', topic },
+                status: 'sent',
+                seenBy: [],
+            });
+            await this.chatModel.updateOne(
+                { _id: queued._id },
+                { $set: { lastMessage: { text: waitingText, senderId: 'system_support_bot', type: 'text', createdAt: requestedAt } } },
+            ).exec();
+            void systemMessage;
+        } catch (error) {
+            // Do not lose a valid queue entry because a transcript notice failed.
+            console.error('[LiveSupport] Request queued but transcript notice could not be saved:', error);
         }
-        const refreshed = await this.chatModel.findById(chat._id).exec();
+
+        const refreshed = await this.chatModel.findById(queued._id).exec();
         return {
             chat: refreshed,
-            requestCount: nextCount,
-            showTopicPrompt: nextCount >= 3,
-            requestStatus: nextCount >= 3 ? 'awaiting_topic' : 'request_not_yet_eligible',
+            requestCount: Number(refreshed?.supportMeta?.liveAgentRequestCount || 1),
+            showLiveAgentOffer: false,
+            showTopicPrompt: false,
+            requestStatus: 'queued',
             topic,
         };
     }
