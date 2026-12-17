@@ -203,7 +203,7 @@ export class ChatService implements OnModuleInit {
 
         // Keep the selected topic visible in the same FemoSpace Support transcript
         // that the Admin Inbox opens; the queue itself is backed by supportMeta above.
-        const firstName = String((await this.userModel.findById(userId).select('profile.firstName username').lean().exec())?.profile?.firstName || 'there').trim().split(/\\s+/)[0] || 'there';
+        const firstName = String((await this.userModel.findById(userId).select('profile.firstName username').lean().exec())?.profile?.firstName || 'there').trim().split(/\s+/)[0] || 'there';
         const waitingText = `Hi ${firstName}, your live support request has been sent. Topic: ${topic}. Please stay in this chat until a support agent joins.`;
         try {
             const systemMessage = await this.messageModel.create({
