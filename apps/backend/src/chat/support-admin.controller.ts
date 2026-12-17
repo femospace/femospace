@@ -178,7 +178,10 @@ export class SupportAdminController {
         : `Hi ${String(participant?.profile?.firstName || participant?.username || 'there').trim().split(/\\s+/)[0]}, welcome to FemoSpace Support. I'm ${adminFirstName} from the Support Team. What can I help you with?`;
     const welcome = await this.messages.create({ chatId, senderId: adminId, content: greeting, type: 'text', metadata: { system: 'support-agent-joined' }, status: 'sent', seenBy: [] });
     chat.lastMessage = { text: greeting, senderId: adminId, type: 'text', createdAt: new Date() } as any;
-    chat.supportMeta = { ...(chat.supportMeta as any), agentJoinedAt: new Date(), agentFirstName: adminFirstName } as any;
+    const adminLastName = String(req.user?.lastName || '').trim();
+    const adminFullName = [adminFirstName, adminLastName].filter(Boolean).join(' ');
+    const adminRole = String(req.user?.adminRole || req.user?.role || (Array.isArray(req.user?.roles) ? req.user.roles[0] : '') || 'SUPPORT_AGENT');
+    chat.supportMeta = { ...(chat.supportMeta as any), agentJoinedAt: new Date(), agentFirstName: adminFirstName, assignedAdminName: adminFullName, assignedAdminRole: adminRole } as any;
     await chat.save();
     this.gateway.broadcastSupportMessageToUser(chatId, userId, welcome);
     if (userId && Types.ObjectId.isValid(userId)) {
