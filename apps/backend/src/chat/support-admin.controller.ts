@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Chat, ChatDocument, Message, MessageDocument } from './schemas/chat.schema';
 import { ChatGateway } from './chat.gateway';
 import { User, UserDocument } from '../users/schemas/user.schema';
+import { AdminStaff, AdminStaffDocument } from '../admin/schemas/admin-staff.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 
 const SUPPORT_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MANAGER_1', 'MANAGER_2', 'CEO', 'SUPPORT_AGENT']);
@@ -17,6 +18,7 @@ export class SupportAdminController {
     @InjectModel(Chat.name) private readonly chats: Model<ChatDocument>,
     @InjectModel(Message.name) private readonly messages: Model<MessageDocument>,
     @InjectModel(User.name) private readonly users: Model<UserDocument>,
+    @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaffDocument>,
     private readonly gateway: ChatGateway,
     @InjectConnection() private readonly connection: Connection,
     private readonly notifications: NotificationsService,
@@ -161,7 +163,8 @@ export class SupportAdminController {
         ...(Array.isArray(meta.history) ? meta.history.map((event: any) => event.adminId) : [])];
     }).map((id: any) => String(id || '')).filter((id: string) => Types.ObjectId.isValid(id)))];
     const staff = staffIds.length
-      ? await this.connection.collection('staff').find({ _id: { $in: staffIds.map(id => new Types.ObjectId(id)) } }).project({ serviceNumber: 1, firstName: 1, lastName: 1, role: 1, department: 1, jobTitle: 1 }).toArray()
+      ? await this.staff.find({ _id: { $in: staffIds.map(id => new Types.ObjectId(id)) } })
+          .select('firstName lastName serviceNumber role department jobTitle').lean().exec()
       : [];
     const staffMap = new Map(staff.map((employee: any) => [String(employee._id), employee]));
     return rows.map((row: any) => {
