@@ -317,7 +317,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                     }
                     this.broadcastSupportMessageToUser(data.chatId, senderId, botReply);
                 }
-            } else if (['support', 'account-center'].includes(chat.type) && chat.supportMeta?.liveAgentState !== 'resolved' && chat.supportMeta?.status !== 'resolved') {
+            } else if (['support', 'account-center'].includes(chat.type) && (chat.type === 'account-center' || chat.supportMeta?.channel === 'account-center' || (chat.supportMeta?.liveAgentState !== 'resolved' && chat.supportMeta?.status !== 'resolved'))) {
                 // A submitted/rejected live-support conversation is closed. Do not silently
                 // restart the AI conversation in the same thread after the final message.
                 // Users can still request a fresh live-agent handoff explicitly above.
