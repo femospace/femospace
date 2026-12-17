@@ -286,10 +286,7 @@ export class SupportAdminController {
     const isSuperAdmin = [req.user?.adminRole, req.user?.role, ...(Array.isArray(req.user?.roles) ? req.user.roles : [])].some((value: unknown) => String(value || '').trim().toUpperCase().replace(/ /g, '_') === 'SUPER_ADMIN');
     if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && !isSuperAdmin) throw new ForbiddenException('Only the assigned support agent can close this conversation');
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
-    // Rejecting a live-agent request is not the same as completing the user's Support chat.
     const systemAction = action === 'submit' ? 'support-submitted' : 'support-request-rejected';
-    const existingActionMessage = await this.messages.findOne({ chatId, 'metadata.system': systemAction }).sort({ createdAt: -1 }).lean().exec();
-    if (existingActionMessage) return { success: true, chatId, status: action === 'submit' ? 'resolved' : 'open', resolution: action, message: existingActionMessage, alreadyCompleted: true };
     const user = Types.ObjectId.isValid(participantId) ? await this.users.findById(participantId).select('username profile.firstName').lean().exec() : null;
     const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\\s+/)[0];
     const language = await this.getUserMessageLanguage(chatId, participantId);
@@ -300,15 +297,28 @@ export class SupportAdminController {
         : language === 'ta'
           ? 'உங்கள் Live Support முகவர் கோரிக்கை தற்போது ஏற்கப்படவில்லை. இங்கே FemoSpace Support உடன் தொடர்ந்து பேசலாம்.'
           : 'Your Live Support agent request was declined for now. You can continue messaging FemoSpace Support here.';
-    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
-    chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
-    chat.supportMeta = action === 'submit'
-      ? { ...(chat.supportMeta as any), status: 'resolved', liveAgentState: 'resolved', liveRequestStatus: 'resolved', liveAgentRequestCount: 0, resolution: action, resolvedAt: new Date(), resolvedBy: adminId }
-      : { ...(chat.supportMeta as any), status: 'open', liveAgentState: 'rejected', liveRequestStatus: 'rejected', liveAgentRequestCount: 0, resolution: action, rejectedAt: new Date(), rejectedBy: adminId };
-    await chat.save();
-    await this.chats.updateOne({ _id: chatId }, { $unset: { 'supportMeta.assignedAdminId': 1 }, $set: { 'supportMeta.liveAgentRequestCount': 0 } }).exec();
-    this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
+
+    // Persist the terminal state atomically. Do not rely on assigning the
+    // Mixed supportMeta object and calling save(), which can leave stale
+    // assigned/live state visible to the Admin Inbox.
+    const now = new Date();
+    const terminalFields = action === 'submit'
+      ? { 'supportMeta.status': 'resolved', 'supportMeta.liveAgentState': 'resolved', 'supportMeta.liveRequestStatus': 'resolved', 'supportMeta.liveAgentRequestCount': 0, 'supportMeta.resolution': 'submit', 'supportMeta.resolvedAt': now, 'supportMeta.resolvedBy': adminId }
+      : { 'supportMeta.status': 'open', 'supportMeta.liveAgentState': 'rejected', 'supportMeta.liveRequestStatus': 'rejected', 'supportMeta.liveAgentRequestCount': 0, 'supportMeta.resolution': 'reject', 'supportMeta.rejectedAt': now, 'supportMeta.rejectedBy': adminId };
+    await this.chats.updateOne(
+      { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true },
+      { $set: { ...terminalFields, lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: now } }, $unset: { 'supportMeta.assignedAdminId': 1 } },
+    ).exec();
+
+    // Make the action idempotent without allowing an old action-message record
+    // to short-circuit the actual conversation state transition.
+    let message = await this.messages.findOne({ chatId, 'metadata.system': systemAction }).sort({ createdAt: -1 }).exec();
+    if (!message) {
+      message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
+      await this.chats.updateOne({ _id: chatId }, { $set: { lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: message.createdAt || now } } }).exec();
+    }
     if (participantId && Types.ObjectId.isValid(participantId)) {
+      this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
       try {
         await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Live Support request declined', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
       } catch (notificationError) {
