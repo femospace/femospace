@@ -315,7 +315,7 @@ export class SupportAdminController {
     let message = await this.messages.findOne({ chatId, 'metadata.system': systemAction }).sort({ createdAt: -1 }).exec();
     if (!message) {
       message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
-      await this.chats.updateOne({ _id: chatId }, { $set: { lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: message.createdAt || now } } }).exec();
+      await this.chats.updateOne({ _id: chatId }, { $set: { lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: (message as any).createdAt || now } } }).exec();
     }
     if (participantId && Types.ObjectId.isValid(participantId)) {
       this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
