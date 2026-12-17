@@ -145,8 +145,12 @@ export class SupportAdminController {
     this.admin(req);
     return this.chats.find({
       type: { $in: ['support', 'account-center'] },
-      'supportMeta.liveAgentState': { $in: ['queued', 'assigned'] },
-    }).sort({ updatedAt: -1 }).limit(100).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
+      'supportMeta.isSupport': true,
+      $or: [
+        { 'supportMeta.liveAgentState': { $in: ['queued', 'assigned', 'connected', 'resolved', 'rejected'] } },
+        { 'supportMeta.resolution': { $in: ['submit', 'reject'] } },
+      ],
+    }).sort({ updatedAt: -1 }).limit(200).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').lean().exec();
   }
 
   @Post(':chatId/accept')
@@ -230,7 +234,8 @@ export class SupportAdminController {
     if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
     const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).exec();
     if (!chat) throw new NotFoundException('Support conversation not found');
-    if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Only the assigned support agent can close this conversation');
+    const isSuperAdmin = [req.user?.adminRole, req.user?.role, ...(Array.isArray(req.user?.roles) ? req.user.roles : [])].some((value: unknown) => String(value || '').trim().toUpperCase().replace(/ /g, '_') === 'SUPER_ADMIN');
+    if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && !isSuperAdmin) throw new ForbiddenException('Only the assigned support agent can close this conversation');
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
     // Previous versions could mark the chat resolved before the final user-facing
     // message/notification completed. Allow a retry on resolved chats and make it
@@ -270,7 +275,8 @@ export class SupportAdminController {
     const adminId = this.admin(req);
     const chat = await this.chats.findOne({ _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true }).exec();
     if (!chat) throw new NotFoundException('Support conversation not found');
-    if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && req.user.adminRole !== 'SUPER_ADMIN') throw new ForbiddenException('Only the assigned support agent can update this conversation');
+    const isSuperAdmin = [req.user?.adminRole, req.user?.role, ...(Array.isArray(req.user?.roles) ? req.user.roles : [])].some((value: unknown) => String(value || '').trim().toUpperCase().replace(/ /g, '_') === 'SUPER_ADMIN');
+    if (String(chat.supportMeta?.assignedAdminId || '') !== adminId && !isSuperAdmin) throw new ForbiddenException('Only the assigned support agent can update this conversation');
     if (chat.supportMeta?.liveAgentState !== 'assigned') throw new BadRequestException('Accept this support request before confirming completion');
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
     const language = await this.getUserMessageLanguage(chatId, participantId);
