@@ -174,7 +174,28 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 data.metadata
             );
         }
-        const chat = await this.chatService.getChatById(data.chatId);
+        let chat = await this.chatService.getChatById(data.chatId);
+        // A user reply after Submit/Reject starts a fresh AI-assisted exchange in
+        // the same support thread. Clear terminal/live-agent metadata before routing.
+        if (chat && !client.data.adminRole && ['support', 'account-center'].includes(chat.type) &&
+            (chat.supportMeta?.status === 'resolved' || chat.supportMeta?.liveAgentState === 'resolved' ||
+             chat.supportMeta?.liveAgentState === 'rejected' || ['submit', 'reject'].includes(String(chat.supportMeta?.resolution || '')))) {
+            await this.chatModel.updateOne({ _id: data.chatId }, {
+                $set: {
+                    'supportMeta.status': 'open',
+                    'supportMeta.liveAgentState': 'idle',
+                    'supportMeta.liveRequestStatus': 'open',
+                    'supportMeta.liveAgentRequestCount': 0,
+                    'supportMeta.isSupport': true,
+                },
+                $unset: {
+                    'supportMeta.resolution': 1, 'supportMeta.resolvedAt': 1, 'supportMeta.resolvedBy': 1,
+                    'supportMeta.rejectedAt': 1, 'supportMeta.rejectedBy': 1,
+                    'supportMeta.assignedAdminId': 1, 'supportMeta.assignedAt': 1,
+                },
+            }).exec();
+            chat = await this.chatService.getChatById(data.chatId);
+        }
         const recipientIds = (chat?.participants || []).map((id: any) => String(id)).filter((id: string) => id !== senderId);
         const joinedSockets = await this.server.in(data.chatId).fetchSockets();
         const recipientIsViewingChat = joinedSockets.some((socket: any) => recipientIds.includes(String(socket.data?.userId || '')));
@@ -221,9 +242,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 }
             }
             const isQueuedOrAssigned = ['queued', 'assigned'].includes(String(chat.supportMeta?.liveAgentState || ''));
-            const isLiveAgentRequest = /\b(live\s*agent|human\s*agent|real\s*person|talk\s*to\s*(a\s*)?(person|agent)|speak\s*to\s*(a\s*)?(person|agent)|live\s*support|customer\s*service\s*agent)\b/i.test(normalizedText)
-                || /(ලයිව්\s*ඒජන්ට්|live\s*agen|සජීවී\s*(සහාය|නිලධාරී)|සහාය\s*නිලධාරී|නිලධාරියෙකු\s*සම්බන්ධ|කෙනෙක්\s*එක්ක\s*කතා)/i.test(userText)
-                || /(நேரடி\s*முகவர்|மனித\s*முகவர்|ஆதரவு\s*அதிகாரி)/i.test(userText);
+            // Recognize natural requests for a human representative across common wording.
+            const isLiveAgentRequest =
+                /\b(live\s*agent|human\s*agent|human\s*support|real\s*person|real\s*human|talk\s*(to|with)\s*(a\s*)?(person|human|agent|representative|rep)|speak\s*(to|with)\s*(a\s*)?(person|human|agent|representative|rep)|connect\s*me\s*(to|with)\s*(a\s*)?(person|human|agent|representative)|customer\s*service\s*(agent|representative)|support\s*(agent|representative)|human\s*representative|someone\s*from\s*support|actual\s*person|talk\s*to\s*someone)\b/i.test(normalizedText)
+                || /(ලයිව්\s*ඒජන්ට්|live\s*agen|සජීවී\s*(සහාය|සහය|නිලධාරී)|සජීවී\s*සහාය\s*නිලධාරී|සහාය\s*(නිලධාරී|නිලධාරිය|කණ්ඩායම)|නිලධාරියෙකු?\s*(සම්බන්ධ|කතා)|කෙනෙක්\s*(එක්ක|සමඟ)\s*කතා|මනුස්සයෙක්\s*(එක්ක|සමඟ)|සජීවී\s*කෙනෙක්|මිනිසෙකු\s*(සම්බන්ධ|කතා)|මට\s*කෙනෙක්\s*සම්බන්ධ)/i.test(userText)
+                || /(நேரடி\s*முகவர்|மனித\s*முகவர்|ஆதரவு\s*அதிகாரி|வாடிக்கையாளர்\s*சேவை\s*பிரதிநிதி|ஒரு\s*மனிதரிடம்\s*பேச|ஒருவரிடம்\s*பேச|நேரடி\s*ஆதரவு)/i.test(userText);
 
             if (isAwaitingTopic) {
                 const queued = await this.chatModel.findOneAndUpdate(
@@ -296,11 +319,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                         'supportMeta.liveAgentTopicExpiresAt': topicExpiresAt,
                     } }).exec();
                     this.scheduleLiveAgentTopicExpiry(data.chatId, topicExpiresAt);
-                    const question = sinhala
-                        ? 'ඔබට අවශ්‍ය සහාය කුමක්ද?'
-                        : tamil
-                            ? 'உங்களுக்கு என்ன உதவி தேவை?'
-                            : 'What assistance do you need?';
+                    const question = 'What assistance do you need?';
                     let botReply: any;
                     try {
                         botReply = await this.chatService.sendMessage('system_support_bot', data.chatId, question, 'text');
