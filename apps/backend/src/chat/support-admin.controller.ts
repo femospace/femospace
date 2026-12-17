@@ -351,13 +351,13 @@ export class SupportAdminController {
         ? 'உங்களுக்கு மேலும் உதவி தேவையா?'
         : 'Do you need any further assistance?';
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: 'support-completion-check' }, status: 'sent', seenBy: [] });
-    if (participantId && Types.ObjectId.isValid(participantId)) {
-      await this.chats.updateOne({ _id: chatId }, { $inc: { [`unreadCounts.${participantId}`]: 1 } }).exec();
-    }
     chat.hiddenFor = [];
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), completionCheckSentAt: new Date() } as any;
     await chat.save();
+    if (participantId && Types.ObjectId.isValid(participantId)) {
+      await this.chats.updateOne({ _id: chatId }, { $inc: { [`unreadCounts.${participantId}`]: 1 } }).exec();
+    }
     this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
     if (participantId && Types.ObjectId.isValid(participantId)) {
       try { await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: 'FemoSpace Support', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' }); }
