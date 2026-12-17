@@ -76,6 +76,8 @@ export const ChatMain: React.FC<ChatMainProps> = ({
         ? '/icons/Favicon.png'
         : `https://i.pravatar.cc/150?u=${other?._id || 'unknown'}`;
     const image = selectedChat.avatar || other?.avatarUrl || defaultAvatar;
+    const supportClosed = Boolean(selectedChat.supportMeta?.isSupport && (selectedChat.supportMeta?.status === 'resolved' || selectedChat.supportMeta?.liveAgentState === 'resolved'));
+    const closedLabel = selectedChat.supportMeta?.resolution === 'reject' ? 'This support conversation was closed by the Support Team.' : 'This support conversation has been completed.';
 
     return (
         <div className="flex-1 flex flex-col h-full bg-gray-50/30 dark:bg-[#080d1a] relative">
@@ -129,7 +131,12 @@ export const ChatMain: React.FC<ChatMainProps> = ({
 
             {/* Input Area */}
             <div className="p-4 bg-white dark:bg-[#0f172a] border-t border-gray-100 dark:border-gray-800">
-                <form onSubmit={handleSend} className="flex items-center gap-3 md:gap-4 max-w-5xl mx-auto">
+                {supportClosed ? (
+                    <div role="status" className="mx-auto max-w-5xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                        <strong className="block">Conversation ended</strong>
+                        <span>{closedLabel} You can start a new support request from Help & Support.</span>
+                    </div>
+                ) : <form onSubmit={handleSend} className="flex items-center gap-3 md:gap-4 max-w-5xl mx-auto">
                     <button type="button" className="p-2 text-gray-400 hover:text-blue-500 transition-colors">
                         <Paperclip size={22} />
                     </button>
@@ -155,7 +162,7 @@ export const ChatMain: React.FC<ChatMainProps> = ({
                             <Mic size={20} />
                         </button>
                     )}
-                </form>
+                </form>}
             </div>
         </div>
     );
