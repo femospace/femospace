@@ -239,7 +239,7 @@ export class AdminController {
       employee.lastName.toLowerCase()===(body.lastName||'').trim().toLowerCase() &&
       typeof body.secretKey==='string' && await argon2.verify(employee.passwordHash,body.secretKey)) {
       employee.lastLoginAt=new Date(); await employee.save();
-      const access_token=await this.jwt.signAsync({sub:String(employee._id),adminId:String(employee._id),roles:['admin'],adminRole:employee.role,department:employee.department||'',jobTitle:employee.jobTitle||'',firstName:employee.firstName,lastName:employee.lastName,email:employee.email});
+      const access_token=await this.jwt.signAsync({sub:String(employee._id),adminId:String(employee._id),roles:['admin'],adminRole:employee.role,department:employee.department||'',jobTitle:employee.jobTitle||'',serviceNumber:employee.serviceNumber,firstName:employee.firstName,lastName:employee.lastName,email:employee.email});
       return {access_token,user:{id:String(employee._id),firstName:employee.firstName,lastName:employee.lastName,role:employee.role,department:employee.department||'',jobTitle:employee.jobTitle||''}};
     }
     throw new UnauthorizedException('Invalid admin credentials');
