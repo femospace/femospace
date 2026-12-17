@@ -266,7 +266,10 @@ export class SupportAdminController {
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     await chat.save();
     const recipientId = chat?.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
-    if (recipientId) this.gateway.broadcastSupportMessageToUser(chatId, recipientId, message);
+    if (recipientId) {
+      await this.chats.updateOne({ _id: chatId }, { $inc: { [`unreadCounts.${recipientId}`]: 1 } }).exec();
+      this.gateway.broadcastSupportMessageToUser(chatId, recipientId, message);
+    }
     else this.gateway.broadcastSupportMessage(chatId, message);
     if (recipientId) {
       try {
@@ -314,11 +317,14 @@ export class SupportAdminController {
     // Make the action idempotent without allowing an old action-message record
     // to short-circuit the actual conversation state transition.
     let message = await this.messages.findOne({ chatId, 'metadata.system': systemAction }).sort({ createdAt: -1 }).exec();
+    let createdMessage = false;
     if (!message) {
       message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
+      createdMessage = true;
       await this.chats.updateOne({ _id: chatId }, { $set: { lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: (message as any).createdAt || now } } }).exec();
     }
     if (participantId && Types.ObjectId.isValid(participantId)) {
+      if (createdMessage) await this.chats.updateOne({ _id: chatId }, { $inc: { [`unreadCounts.${participantId}`]: 1 } }).exec();
       this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
       try {
         await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Live Support request declined', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
@@ -345,6 +351,9 @@ export class SupportAdminController {
         ? 'உங்களுக்கு மேலும் உதவி தேவையா?'
         : 'Do you need any further assistance?';
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: 'support-completion-check' }, status: 'sent', seenBy: [] });
+    if (participantId && Types.ObjectId.isValid(participantId)) {
+      await this.chats.updateOne({ _id: chatId }, { $inc: { [`unreadCounts.${participantId}`]: 1 } }).exec();
+    }
     chat.hiddenFor = [];
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), completionCheckSentAt: new Date() } as any;
