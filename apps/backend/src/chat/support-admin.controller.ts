@@ -205,7 +205,7 @@ export class SupportAdminController {
     if (!Types.ObjectId.isValid(chatId)) throw new BadRequestException('Invalid support conversation');
     const chat = await this.chats.findOneAndUpdate(
       { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.liveAgentState': 'queued' },
-      { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveAgentState': 'assigned', 'supportMeta.assignedAt': new Date() } },
+      { $set: { 'supportMeta.assignedAdminId': adminId, 'supportMeta.liveAgentState': 'assigned', 'supportMeta.assignedAt': new Date(), hiddenFor: [] } },
       { new: true },
     ).populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl').exec();
     if (!chat) throw new NotFoundException('Support request is no longer available');
@@ -262,6 +262,7 @@ export class SupportAdminController {
       throw new ForbiddenException('Only the assigned support agent can reply to this conversation');
     }
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: {}, status: 'sent', seenBy: [] });
+    chat.hiddenFor = [];
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     await chat.save();
     const recipientId = chat?.participants.map((id: any) => String(id)).find((id: string) => id !== adminId);
@@ -307,7 +308,7 @@ export class SupportAdminController {
       : { 'supportMeta.status': 'open', 'supportMeta.liveAgentState': 'rejected', 'supportMeta.liveRequestStatus': 'rejected', 'supportMeta.liveAgentRequestCount': 0, 'supportMeta.resolution': 'reject', 'supportMeta.rejectedAt': now, 'supportMeta.rejectedBy': adminId };
     await this.chats.updateOne(
       { _id: chatId, type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true },
-      { $set: { ...terminalFields, lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: now } }, $unset: { 'supportMeta.assignedAdminId': 1 } },
+      { $set: { ...terminalFields, hiddenFor: [], lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: now } }, $unset: { 'supportMeta.assignedAdminId': 1 } },
     ).exec();
 
     // Make the action idempotent without allowing an old action-message record
@@ -344,6 +345,7 @@ export class SupportAdminController {
         ? 'உங்களுக்கு மேலும் உதவி தேவையா?'
         : 'Do you need any further assistance?';
     const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: 'support-completion-check' }, status: 'sent', seenBy: [] });
+    chat.hiddenFor = [];
     chat.lastMessage = { text: content, senderId: adminId, type: 'text', createdAt: new Date() } as any;
     chat.supportMeta = { ...(chat.supportMeta as any), completionCheckSentAt: new Date() } as any;
     await chat.save();
