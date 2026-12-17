@@ -143,6 +143,41 @@ export class SupportAdminController {
   @Get('requests')
   async listRequests(@Req() req: any) {
     this.admin(req);
+    // A user can request a new live agent after an earlier request was rejected.
+    // The active state is authoritative: repair stale rejection fields so the
+    // Admin Inbox does not classify the newly queued request as rejected.
+    await this.chats.updateMany(
+      { type: { $in: ['support', 'account-center'] }, 'supportMeta.liveAgentState': 'queued' },
+      {
+        $set: { 'supportMeta.liveRequestStatus': 'queued', 'supportMeta.status': 'pending' },
+        $unset: {
+          'supportMeta.resolution': 1,
+          'supportMeta.rejectedAt': 1,
+          'supportMeta.rejectedBy': 1,
+          'supportMeta.resolvedAt': 1,
+          'supportMeta.resolvedBy': 1,
+          'supportMeta.assignedAdminId': 1,
+          'supportMeta.assignedAt': 1,
+          'supportMeta.agentJoinedAt': 1,
+          'supportMeta.assignedAdminName': 1,
+          'supportMeta.assignedAdminRole': 1,
+          'supportMeta.agentFirstName': 1,
+        },
+      },
+    ).exec();
+    await this.chats.updateMany(
+      { type: { $in: ['support', 'account-center'] }, 'supportMeta.liveAgentState': 'assigned' },
+      {
+        $set: { 'supportMeta.liveRequestStatus': 'assigned' },
+        $unset: {
+          'supportMeta.resolution': 1,
+          'supportMeta.rejectedAt': 1,
+          'supportMeta.rejectedBy': 1,
+          'supportMeta.resolvedAt': 1,
+          'supportMeta.resolvedBy': 1,
+        },
+      },
+    ).exec();
     // Repair rejected requests written by the old flow as completed conversations.
     const legacyRejected = await this.chats.find({ type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true, 'supportMeta.resolution': 'reject', 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] }, 'supportMeta.liveRequestStatus': { $nin: ['queued', 'assigned'] } }).select('_id').lean().exec();
     if (legacyRejected.length) {
