@@ -153,7 +153,7 @@ export class SupportAdminController {
         { 'supportMeta.liveRequestStatus': { $in: ['queued', 'assigned', 'resolved', 'rejected'] } },
         { 'supportMeta.resolution': { $in: ['submit', 'reject'] } },
       ],
-    }).sort({ updatedAt: -1 }).limit(500)
+    } as any).sort({ updatedAt: -1 }).limit(500)
       .populate('participants', 'username email femoId femoMail profile.firstName profile.lastName profile.avatarUrl')
       .lean().exec();
   }
