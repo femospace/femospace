@@ -263,8 +263,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                 // Suppress AI fallback while a live agent request is queued or assigned.
                 console.info('[SupportChat] AI reply intentionally paused for live-agent handoff:', data.chatId);
             } else if (isLiveAgentRequest) {
+                // The state checks above already route awaiting-topic and queued/assigned
+                // chats. Do not repeat the old $nin guard here: a stale state value or
+                // legacy metadata could make findOneAndUpdate return null, resetting the
+                // local count to zero and sending the same reminder forever.
                 const updated = await this.chatModel.findOneAndUpdate(
-                    { _id: data.chatId, 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] } },
+                    { _id: data.chatId },
                     { $inc: { 'supportMeta.liveAgentRequestCount': 1 }, $set: { 'supportMeta.isSupport': true } },
                     { new: true },
                 ).exec();
