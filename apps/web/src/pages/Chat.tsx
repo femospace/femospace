@@ -112,7 +112,12 @@ export const Chat = () => {
 
         socket.on('new_message', (message: Message) => {
             if (selectedChat && message.chatId === selectedChat._id) {
-                setMessages(prev => [...prev, message]);
+                setMessages(prev => prev.some(m => m._id === message._id) ? prev : [...prev, message]);
+                if (message.metadata?.system === 'support-submitted' || message.metadata?.system === 'support-rejected') {
+                    const resolution = message.metadata.system === 'support-rejected' ? 'reject' : 'submit';
+                    setSelectedChat(prev => prev && prev._id === message.chatId ? { ...prev, supportMeta: { ...prev.supportMeta, isSupport: true, status: 'resolved', liveAgentState: 'resolved', resolution } } : prev);
+                    setChats(prev => prev.map(chat => chat._id === message.chatId ? { ...chat, supportMeta: { ...chat.supportMeta, isSupport: true, status: 'resolved', liveAgentState: 'resolved', resolution } } : chat));
+                }
                 chatService.markAsSeen(selectedChat._id);
             } else {
                 updateChatLastMessage(message);
@@ -206,7 +211,7 @@ export const Chat = () => {
     };
 
     const handleSendMessage = async (text: string, file?: File) => {
-        if (!selectedChat) return;
+        if (!selectedChat || (selectedChat.supportMeta?.isSupport && (selectedChat.supportMeta?.status === 'resolved' || selectedChat.supportMeta?.liveAgentState === 'resolved'))) return;
 
         try {
             let metadata = {};
