@@ -231,7 +231,7 @@ export class AdminController {
       (body.lastName || '').trim().toLowerCase() === lastName.trim().toLowerCase() &&
       (body.serviceNumber || '').trim() === serviceNumber.trim();
     if (isSuperIdentity && secretHash && typeof body.secretKey === 'string' && await argon2.verify(secretHash, body.secretKey)) {
-      const access_token = await this.jwt.signAsync({ sub:'femospace-super-admin', roles:['admin'], adminRole:'SUPER_ADMIN', firstName, lastName });
+      const access_token = await this.jwt.signAsync({ sub:'femospace-super-admin', roles:['admin'], adminRole:'SUPER_ADMIN', firstName, lastName, serviceNumber });
       return { access_token, user:{ id:'femospace-super-admin', firstName, lastName, role:'SUPER_ADMIN' } };
     }
     const employee = await this.staff.findOne({serviceNumber:(body.serviceNumber||'').trim(),status:'ACTIVE'}).exec();
