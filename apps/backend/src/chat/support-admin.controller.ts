@@ -292,15 +292,10 @@ export class SupportAdminController {
     const participantId = chat.participants.map((id: any) => String(id)).find((id: string) => id !== adminId) || String(chat.participants[0] || '');
     const systemAction = action === 'submit' ? 'support-submitted' : 'support-request-rejected';
     const user = Types.ObjectId.isValid(participantId) ? await this.users.findById(participantId).select('username profile.firstName').lean().exec() : null;
-    const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\\s+/)[0];
-    const language = await this.getUserMessageLanguage(chatId, participantId);
+    const firstName = String(user?.profile?.firstName || user?.username || 'there').trim().split(/\s+/)[0] || 'there';
     const content = action === 'submit'
-      ? this.getResolutionMessage(language, action, firstName)
-      : language === 'si'
-        ? 'ඔබගේ Live Support agent ඉල්ලීම මේ අවස්ථාවේ පිළිගත නොහැකි විය. ඔබට මෙතැනින් FemoSpace Support සමඟ දිගටම පණිවිඩ හුවමාරු කළ හැකිය.'
-        : language === 'ta'
-          ? 'உங்கள் Live Support முகவர் கோரிக்கை தற்போது ஏற்கப்படவில்லை. இங்கே FemoSpace Support உடன் தொடர்ந்து பேசலாம்.'
-          : 'Your Live Support agent request was declined for now. You can continue messaging FemoSpace Support here.';
+      ? `Thank you, ${firstName}, for contacting the FemoSpace support team. We hope your issue has been resolved. Have a great day!`
+      : `Thank you for contacting FemoSpace Support, ${firstName}. We regret to inform you that we are unable to proceed with your request at this time—either because the support team is currently unavailable or due to an issue preventing a live connection. Have a great day!`;
 
     // Persist the terminal state atomically. Do not rely on assigning the
     // Mixed supportMeta object and calling save(), which can leave stale
@@ -314,17 +309,18 @@ export class SupportAdminController {
       { $set: { ...terminalFields, hiddenFor: [], lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: now } }, $unset: { 'supportMeta.assignedAdminId': 1 } },
     ).exec();
 
-    // Make the action idempotent without allowing an old action-message record
-    // to short-circuit the actual conversation state transition.
-    let message = await this.messages.findOne({ chatId, 'metadata.system': systemAction }).sort({ createdAt: -1 }).exec();
-    let createdMessage = false;
-    if (!message) {
-      message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
-      createdMessage = true;
-      await this.chats.updateOne({ _id: chatId }, { $set: { lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: (message as any).createdAt || now } } }).exec();
-    }
+    // Always persist a fresh user-visible action message. Reusing an older
+    // message with the same system tag can silently resend stale copy or leave
+    // the current action invisible in the user's conversation timeline.
+    const message = await this.messages.create({ chatId, senderId: adminId, content, type: 'text', metadata: { system: systemAction }, status: 'sent', seenBy: [] });
+    await this.chats.updateOne(
+      { _id: chatId },
+      {
+        $set: { lastMessage: { text: content, senderId: adminId, type: 'text', createdAt: (message as any).createdAt || now }, hiddenFor: [] },
+        ...(participantId && Types.ObjectId.isValid(participantId) ? { $inc: { [`unreadCounts.${participantId}`]: 1 } } : {}),
+      },
+    ).exec();
     if (participantId && Types.ObjectId.isValid(participantId)) {
-      if (createdMessage) await this.chats.updateOne({ _id: chatId }, { $inc: { [`unreadCounts.${participantId}`]: 1 } }).exec();
       this.gateway.broadcastSupportMessageToUser(chatId, participantId, message);
       try {
         await this.notifications.createNotification({ userId: participantId, type: 'message', category: 'system', title: action === 'submit' ? 'FemoSpace Support conversation completed' : 'FemoSpace Live Support request declined', message: content, senderId: adminId, senderName: 'FemoSpace Support', entityType: 'chat', entityId: chatId, priority: 'high' });
