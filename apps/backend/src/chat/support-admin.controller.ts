@@ -144,7 +144,7 @@ export class SupportAdminController {
   async listRequests(@Req() req: any) {
     this.admin(req);
     // Repair rejected requests written by the old flow as completed conversations.
-    const legacyRejected = await this.chats.find({ type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true, 'supportMeta.resolution': 'reject' }).select('_id').lean().exec();
+    const legacyRejected = await this.chats.find({ type: { $in: ['support', 'account-center'] }, 'supportMeta.isSupport': true, 'supportMeta.resolution': 'reject', 'supportMeta.liveAgentState': { $nin: ['awaiting_topic', 'queued', 'assigned'] }, 'supportMeta.liveRequestStatus': { $nin: ['queued', 'assigned'] } }).select('_id').lean().exec();
     if (legacyRejected.length) {
       const ids = legacyRejected.map((item: any) => item._id);
       await this.chats.updateMany({ _id: { $in: ids } }, { $set: { 'supportMeta.status': 'open', 'supportMeta.liveAgentState': 'rejected', 'supportMeta.liveRequestStatus': 'rejected', 'supportMeta.liveAgentRequestCount': 0 }, $unset: { 'supportMeta.resolvedAt': 1, 'supportMeta.resolvedBy': 1, 'supportMeta.assignedAdminId': 1 } }).exec();
