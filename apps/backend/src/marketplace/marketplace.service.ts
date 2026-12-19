@@ -19,8 +19,10 @@ export class MarketplaceService {
 
     // --- PRODUCTS ---
     async createProduct(storeId: string, sellerId: string, data: Partial<Product>): Promise<Product> {
+        const store = await this.storeModel.findById(storeId).select('status').exec();
         const newProduct = new this.productModel({
             ...data,
+            status: store?.status === 'active' ? (data.status || 'active') : 'draft',
             storeId: new Types.ObjectId(storeId),
             sellerId: new Types.ObjectId(sellerId),
         });
