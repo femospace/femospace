@@ -8,8 +8,8 @@ export class MarketplaceController {
     @Get('discovery')
     async getDiscovery() {
         // Return curated lists: featured, trending, new arrivals
-        const products = await this.marketplaceService.findProducts({ status: 'active' }, { createdAt: -1 }, 12);
-        const featured = await this.marketplaceService.findProducts({ status: 'active', isFeatured: true }, { createdAt: -1 }, 8);
+        const products = await this.marketplaceService.findPublicProducts({ status: 'active' }, { createdAt: -1 }, 12);
+        const featured = await this.marketplaceService.findPublicProducts({ status: 'active', isFeatured: true }, { createdAt: -1 }, 8);
 
         return {
             success: true,
@@ -32,7 +32,7 @@ export class MarketplaceController {
             if (query.maxPrice) filters.price.$lte = parseFloat(query.maxPrice);
         }
 
-        const result = await this.marketplaceService.findProducts(
+        const result = await this.marketplaceService.findPublicProducts(
             filters,
             { createdAt: -1 },
             parseInt(query.limit) || 20,
