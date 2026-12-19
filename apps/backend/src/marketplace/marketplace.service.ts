@@ -40,6 +40,11 @@ export class MarketplaceService {
         return { products, total: count };
     }
 
+    async findPublicProducts(filters: any = {}, sort: any = { createdAt: -1 }, limit: number = 20, skip: number = 0) {
+        const activeStoreIds = await this.storeModel.find({ status: 'active' }).distinct('_id');
+        return this.findProducts({ ...filters, storeId: { $in: activeStoreIds } }, sort, limit, skip);
+    }
+
     async findProductById(id: string): Promise<Product> {
         const product = await this.productModel.findOne({ _id: id, status: 'active' }).populate('storeId').exec();
         if (!product || !(product as any).storeId || (product as any).storeId.status !== 'active') {
