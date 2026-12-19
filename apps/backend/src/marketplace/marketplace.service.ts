@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Product, ProductDocument } from './schemas/product.schema';
@@ -42,7 +42,9 @@ export class MarketplaceService {
 
     async findProductById(id: string): Promise<Product> {
         const product = await this.productModel.findOne({ _id: id, status: 'active' }).populate('storeId').exec();
-        if (!product) throw new NotFoundException('Product not found');
+        if (!product || !(product as any).storeId || (product as any).storeId.status !== 'active') {
+            throw new NotFoundException('Product not found');
+        }
         return product;
     }
 
@@ -84,7 +86,7 @@ export class MarketplaceService {
 
     async addToCart(userId: string, productId: string, quantity: number = 1, affiliateId?: string) {
         if (!Number.isInteger(quantity) || quantity < 1) {
-            throw new NotFoundException('Quantity must be a positive whole number');
+            throw new BadRequestException('Quantity must be a positive whole number');
         }
         const product = await this.productModel.findOne({ _id: productId, status: 'active' }).exec();
         if (!product || product.inventory?.inStock === false) {
