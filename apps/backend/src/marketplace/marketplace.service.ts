@@ -41,7 +41,7 @@ export class MarketplaceService {
     }
 
     async findProductById(id: string): Promise<Product> {
-        const product = await this.productModel.findById(id).populate('storeId').exec();
+        const product = await this.productModel.findOne({ _id: id, status: 'active' }).populate('storeId').exec();
         if (!product) throw new NotFoundException('Product not found');
         return product;
     }
@@ -83,6 +83,16 @@ export class MarketplaceService {
     }
 
     async addToCart(userId: string, productId: string, quantity: number = 1, affiliateId?: string) {
+        if (!Number.isInteger(quantity) || quantity < 1) {
+            throw new NotFoundException('Quantity must be a positive whole number');
+        }
+        const product = await this.productModel.findOne({ _id: productId, status: 'active' }).exec();
+        if (!product || product.inventory?.inStock === false) {
+            throw new NotFoundException('This product is not currently available');
+        }
+        if (Number(product.inventory?.quantity || 0) > 0 && quantity > Number(product.inventory?.quantity)) {
+            throw new NotFoundException('Requested quantity is not available');
+        }
         const cart = await this.getCart(userId);
         const existingIndex = cart.items.findIndex(item => item.productId.toString() === productId);
 
