@@ -62,7 +62,7 @@ export class MarketplaceService {
     }
 
     async getStoreBySlug(slug: string): Promise<Store | null> {
-        return this.storeModel.findOne({ slug }).exec();
+        return this.storeModel.findOne({ slug, status: 'active' }).exec();
     }
 
     // --- CART ---
