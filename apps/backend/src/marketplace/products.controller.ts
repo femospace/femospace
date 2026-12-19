@@ -25,7 +25,7 @@ export class ProductsController {
 
     @Get('store/:storeId')
     async getStoreProducts(@Param('storeId') storeId: string) {
-        const result = await this.marketplaceService.findProducts({ storeId }, { createdAt: -1 });
+        const result = await this.marketplaceService.findProducts({ storeId, status: 'active' }, { createdAt: -1 });
         return { success: true, data: result };
     }
 }
