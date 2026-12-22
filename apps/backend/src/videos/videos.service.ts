@@ -93,7 +93,8 @@ export class VideosService {
         const isMinor = user?.isUnder18 || false;
         const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
         const safePage = Math.max(Number(page) || 1, 1);
-        const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }], creatorId: { $ne: 'sys-admin' }, url: { $nin: ['', null] } };
+        const accessibleEntities = await this.creatorEntityModel.find({ status: 'active', $or: [{ ownerId: requesterId }, { members: { $elemMatch: { userId: new Types.ObjectId(requesterId), status: 'active' } } }] }).distinct('_id').exec();
+        const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }, { ownerId: { $in: accessibleEntities } }], creatorId: { $ne: 'sys-admin' }, url: { $nin: ['', null] } };
         if (type) query.type = type;
         if (creatorId && Types.ObjectId.isValid(creatorId)) query.creatorId = creatorId;
         if (savedOnly === 'true') query.savedBy = requesterId;
@@ -150,6 +151,7 @@ export class VideosService {
         if (!user) throw new NotFoundException('User not found');
         const ownerType = data.ownerType || 'user';
         let ownerId = creatorId;
+        let effectiveVisibility = data.visibility || 'public';
         if (ownerType === 'user') {
             if (data.ownerId && String(data.ownerId) !== creatorId) throw new ForbiddenException('Cannot publish a video as another user');
         } else {
@@ -159,11 +161,12 @@ export class VideosService {
             const permitted = String(entity.ownerId) === creatorId || entity.members.some(member => String(member.userId) === creatorId && member.status === 'active' && ['owner','admin'].includes(member.role));
             if (!permitted) throw new ForbiddenException('You do not have permission to publish to this destination');
             ownerId = String(entity._id);
+            if (entity.visibility !== 'public' && effectiveVisibility === 'public') effectiveVisibility = 'private';
         }
         const safetyLevel = this.analyzeContent(data);
         if (user.isUnder18 && safetyLevel === 'restricted') throw new ForbiddenException('This content is not allowed for your age');
         const newVideo = new this.videoModel({
-            ...data, url: data.url, creatorId, ownerType, ownerId: new Types.ObjectId(ownerId),
+            ...data, url: data.url, creatorId, ownerType, ownerId: new Types.ObjectId(ownerId), visibility: effectiveVisibility,
             metrics: { likes: 0, views: 0, shares: 0, comments: 0 },
             likes: [], savedBy: [], contentSafetyLevel: safetyLevel,
         });
@@ -173,7 +176,7 @@ export class VideosService {
                 ownerType, ownerId,
                 type: data.type === 'reel' ? 'reel' : 'video',
                 content: data.description || data.title,
-                visibility: data.visibility || 'public', status: 'published',
+                visibility: effectiveVisibility, status: 'published',
                 media: [{ url: data.url, type: 'video', ...(data.thumbnailUrl ? { thumbnailUrl: data.thumbnailUrl } : {}) }],
             } as any);
             savedVideo.postId = (post as any)._id;
@@ -315,7 +318,11 @@ export class VideosService {
     async findOne(id: string, requesterId?: string) {
         const video = await this.videoModel.findById(id).exec();
         if (!video) throw new NotFoundException('Video not found');
-        if (video.visibility === 'private' && String(video.creatorId) !== requesterId) throw new NotFoundException('Video not found');
+        if (video.visibility === 'private' && String(video.creatorId) !== requesterId) {
+            const entity = video.ownerId ? await this.creatorEntityModel.findById(video.ownerId).select('ownerId members status').lean().exec() : null;
+            const member = Boolean(entity && entity.status === 'active' && (String(entity.ownerId) === requesterId || entity.members.some((m:any) => String(m.userId) === requesterId && m.status === 'active')));
+            if (!member) throw new NotFoundException('Video not found');
+        }
         if (requesterId && video.contentSafetyLevel === 'restricted') {
             const user = await this.usersService.findById(requesterId);
             if (user?.isUnder18) throw new NotFoundException('Video not found');
