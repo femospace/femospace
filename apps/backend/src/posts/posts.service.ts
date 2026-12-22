@@ -29,6 +29,7 @@ export class PostsService {
         let actualOwnerId = new Types.ObjectId(userId);
         let effectiveVisibility = createPostDto.visibility || 'public';
         let notificationRecipients: string[] = [];
+        let creatorEntitySnapshot: any = null;
         if (createPostDto.ownerType === 'user') {
             if (String(createPostDto.ownerId) !== String(userId)) throw new ForbiddenException('Cannot post as another user');
         } else if (['page', 'group', 'channel'].includes(createPostDto.ownerType)) {
@@ -38,6 +39,7 @@ export class PostsService {
             const isAdmin = entity.members.some(member => String(member.userId) === String(userId) && member.status === 'active' && ['owner','admin'].includes(member.role));
             if (!isOwner && !isAdmin) throw new ForbiddenException('You do not have publishing permission for this destination');
             actualOwnerId = entity._id as Types.ObjectId;
+            creatorEntitySnapshot = { id:String(entity._id), type:entity.type, name:entity.name, slug:entity.slug, avatarUrl:entity.avatarUrl || '', coverUrl:entity.coverUrl || '' };
             if (entity.visibility !== 'public' && effectiveVisibility === 'public') effectiveVisibility = entity.type === 'channel' ? 'subscribers' : entity.type === 'group' ? 'members' : 'private';
             notificationRecipients = entity.members
                 .filter(member => member.status === 'active' && (entity.type !== 'channel' || member.role === 'subscriber'))
@@ -61,6 +63,7 @@ export class PostsService {
             ...createPostDto,
             visibility: effectiveVisibility,
             ownerId: actualOwnerId,
+            creatorEntity: creatorEntitySnapshot,
             contentSafetyLevel: safetyLevel,
         });
 
