@@ -10,6 +10,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { Video, VideoDocument } from './schemas/video.schema';
+import { CreatorEntity, CreatorEntityDocument } from '../creator-studio/schemas/creator-entity.schema';
 import { Post as FeedPost, PostDocument } from '../posts/schemas/post.schema';
 import { Connection } from 'mongoose';
 import { GridFSBucket, ObjectId } from 'mongodb';
@@ -25,6 +26,7 @@ export class VideosController {
         @InjectConnection() private readonly connection: Connection,
         @InjectModel(Video.name) private readonly videoModel: Model<VideoDocument>,
         @InjectModel(FeedPost.name) private readonly postModel: Model<PostDocument>,
+        @InjectModel(CreatorEntity.name) private readonly creatorEntityModel: Model<CreatorEntityDocument>,
     ) { }
 
     private userId(req: any): string {
@@ -100,7 +102,13 @@ export class VideosController {
             Readable.from(file.buffer).pipe(stream).on('finish', resolve).on('error', reject);
         });
         const baseUrl = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_BACKEND_URL || 'https://femospace.onrender.com').replace(/\/$/, '');
-        return { url: `${baseUrl}/videos/files/${stream.id.toString()}`, fileName: file.originalname, size: file.size, mimetype: file.mimetype };
+        // Keep creator profile/cover uploads readable when the file is referenced by an entity.
+        // A long-lived signed URL also lets owners preview images on private/hidden spaces.
+        const fileId = stream.id.toString();
+        const expires = Math.floor(Date.now() / 1000) + 10 * 365 * 24 * 60 * 60;
+        const secret = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
+        const access = secret ? `${expires}.${createHmac('sha256', secret).update(fileId + '.' + expires).digest('hex')}` : '';
+        return { url: `${baseUrl}/videos/files/${fileId}${access ? '?access=' + access : ''}`, fileName: file.originalname, size: file.size, mimetype: file.mimetype };
     }
 
     @Get('files/:id')
@@ -111,8 +119,9 @@ export class VideosController {
         if (!file) throw new NotFoundException('Media not found');
         const relatedVideos = await this.videoModel.find({ $or: [{ url: { $regex: id } }, { thumbnailUrl: { $regex: id } }] }).select('visibility').lean().exec();
         const relatedPosts = await this.postModel.find({ 'media.url': { $regex: id }, status: 'published' }).select('visibility').lean().exec();
-        if (!relatedVideos.length && !relatedPosts.length) throw new NotFoundException('Media not found');
-        const isPublic = relatedVideos.some((item: any) => item.visibility !== 'private') || relatedPosts.some((item: any) => item.visibility === 'public');
+        const relatedCreatorEntities = await this.creatorEntityModel.find({ $or: [{ avatarUrl: { $regex: id } }, { coverUrl: { $regex: id } }] }).select('visibility status').lean().exec();
+        if (!relatedVideos.length && !relatedPosts.length && !relatedCreatorEntities.length) throw new NotFoundException('Media not found');
+        const isPublic = relatedVideos.some((item: any) => item.visibility !== 'private') || relatedPosts.some((item: any) => item.visibility === 'public') || relatedCreatorEntities.some((item: any) => item.visibility === 'public' && item.status === 'active');
         if (!isPublic && !this.verifyMediaAccess(id, req.query?.access)) throw new NotFoundException('Media not found');
         const range = req.headers.range as string | undefined;
         const contentType = file.metadata?.contentType || 'application/octet-stream';
