@@ -27,6 +27,7 @@ export class PostsService {
         if (!user) throw new NotFoundException('User not found');
         if (!Types.ObjectId.isValid(createPostDto.ownerId)) throw new ForbiddenException('Invalid publishing destination');
         let actualOwnerId = new Types.ObjectId(userId);
+        let effectiveVisibility = createPostDto.visibility || 'public';
         let notificationRecipients: string[] = [];
         if (createPostDto.ownerType === 'user') {
             if (String(createPostDto.ownerId) !== String(userId)) throw new ForbiddenException('Cannot post as another user');
@@ -37,6 +38,7 @@ export class PostsService {
             const isAdmin = entity.members.some(member => String(member.userId) === String(userId) && member.status === 'active' && ['owner','admin'].includes(member.role));
             if (!isOwner && !isAdmin) throw new ForbiddenException('You do not have publishing permission for this destination');
             actualOwnerId = entity._id as Types.ObjectId;
+            if (entity.visibility !== 'public' && effectiveVisibility === 'public') effectiveVisibility = entity.type === 'channel' ? 'subscribers' : entity.type === 'group' ? 'members' : 'private';
             notificationRecipients = entity.members
                 .filter(member => member.status === 'active' && (entity.type !== 'channel' || member.role === 'subscriber'))
                 .map(member => String(member.userId)).filter(id => id !== String(userId));
@@ -57,7 +59,7 @@ export class PostsService {
 
         const createdPost = new this.postModel({
             ...createPostDto,
-            // Always use the authenticated userId as the ownerId for user posts
+            visibility: effectiveVisibility,
             ownerId: actualOwnerId,
             contentSafetyLevel: safetyLevel,
         });
