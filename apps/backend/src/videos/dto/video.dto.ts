@@ -15,6 +15,14 @@ export class CreateVideoDto {
     @IsString()
     thumbnailUrl?: string;
 
+    @IsOptional()
+    @IsEnum(['user','page','group','channel'])
+    ownerType?: string;
+
+    @IsOptional()
+    @IsString()
+    ownerId?: string;
+
     @IsEnum(['reel', 'video', 'live'])
     type: string;
 
