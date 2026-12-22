@@ -225,7 +225,7 @@ export class PostsService {
     }
 
     async addComment(userId: string, postId: string, content: string, parentId?: string) {
-        const targetPost = await this.postModel.findById(postId).select('ownerId type').exec();
+        const targetPost = await this.postModel.findById(postId).select('ownerId ownerType type').exec();
         const parentComment = parentId ? await this.commentModel.findById(parentId).select('userId').exec() : null;
         const comment = new this.commentModel({
             postId: new Types.ObjectId(postId),
