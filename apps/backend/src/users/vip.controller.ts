@@ -12,7 +12,8 @@ export class VipController {
 
     @Get('pricing')
     async getPricing(@Req() req: any) {
-        const pricing = await this.vipService.getVipPricing(req.user.userId);
+        const ids = typeof req.query.accountIds === 'string' ? req.query.accountIds.split(',').filter(Boolean) : ['profile'];
+        const pricing = await this.vipService.getVipPricing(req.user.userId, ids);
         return {
             success: true,
             data: pricing,
@@ -20,12 +21,12 @@ export class VipController {
     }
 
     @Post('checkout/stripe')
-    async createStripeCheckout(@Req() req: any, @Body() body: { durationMonths: number }) {
-        return { success: true, data: await this.vipService.createStripeCheckout(req.user.userId, Number(body.durationMonths)) };
+    async createStripeCheckout(@Req() req: any, @Body() body: { durationMonths: number; accountIds?: string[] }) {
+        return { success: true, data: await this.vipService.createStripeCheckout(req.user.userId, Number(body.durationMonths), body.accountIds || ['profile']) };
     }
 
     @Post('buy')
-    async buyVip(@Req() req: any, @Body() buyVipDto: BuyVipDto) {
+    async buyVip(@Req() req: any, @Body() buyVipDto: BuyVipDto & { accountIds?: string[] }) {
         if (buyVipDto.paymentMethod === 'stripe') throw new BadRequestException('Use secure Stripe checkout');
         if (!buyVipDto.proofUrl || !/^https:\/\//i.test(buyVipDto.proofUrl)) throw new BadRequestException('Payment proof URL is required');
         const purchase = await this.vipService.buyVip(req.user.userId, buyVipDto);
