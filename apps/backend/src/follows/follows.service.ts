@@ -108,6 +108,6 @@ export class FollowsService {
   async getFollowing(userId: string, limit: number = 50, skip: number = 0) {
     if (!Types.ObjectId.isValid(userId)) return [];
     return this.followsModel.find({ followerId: new Types.ObjectId(userId) })
-      .populate('followingId', 'username avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });
+      .populate('followingId', 'username profile.firstName profile.lastName profile.avatarUrl avatarUrl').limit(limit).skip(skip).sort({ createdAt: -1 });
   }
 }
