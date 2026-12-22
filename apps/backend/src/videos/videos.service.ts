@@ -120,8 +120,15 @@ export class VideosService {
             const liveStream = video.type === 'live' && video.liveStreamId
                 ? await this.liveStreamModel.findById(video.liveStreamId).select('currentViewers').lean().exec()
                 : null;
+            const postStats = video.postId ? await this.postsService.getPostEngagementSnapshot(String(video.postId), requesterId) : null;
             return {
                 ...video,
+                ...(postStats ? {
+                    metrics: { ...(video.metrics || {}), views: postStats.views, likes: postStats.likes, comments: postStats.comments, shares: postStats.shares, saves: postStats.saves },
+                    likes: postStats.likedBy,
+                    isLiked: postStats.isLiked,
+                    isSaved: postStats.isSaved,
+                } : {}),
                 videoUrl: video.visibility === 'private' ? this.signedMediaUrl(video.url) : video.url,
                 thumbnailUrl: video.visibility === 'private' ? this.signedMediaUrl(video.thumbnailUrl) : video.thumbnailUrl,
                 creator: {
@@ -134,12 +141,12 @@ export class VideosService {
                     isVip: Boolean((creator as any)?.isVip && (!(creator as any)?.vipExpiresAt || new Date((creator as any).vipExpiresAt).getTime() > Date.now())),
                     isCreatorCertified: Boolean((creator as any)?.isCreatorCertified),
                 },
-                likes: (video.likes || []).map((id: any) => String(id)),
-                isLiked: (video.likes || []).some((id: any) => String(id) === requesterId),
-                isSaved: (video.savedBy || []).some((id: any) => String(id) === requesterId),
-                commentsCount: video.metrics?.comments || 0,
-                sharesCount: video.metrics?.shares || 0,
-                views: video.metrics?.views || 0,
+                likes: postStats?.likedBy || (video.likes || []).map((id: any) => String(id)),
+                isLiked: postStats?.isLiked ?? (video.likes || []).some((id: any) => String(id) === requesterId),
+                isSaved: postStats?.isSaved ?? (video.savedBy || []).some((id: any) => String(id) === requesterId),
+                commentsCount: postStats?.comments ?? video.metrics?.comments ?? 0,
+                sharesCount: postStats?.shares ?? video.metrics?.shares ?? 0,
+                views: postStats?.views ?? video.metrics?.views ?? 0,
                 viewerCount: (liveStream as any)?.currentViewers || 0,
             };
         }));
