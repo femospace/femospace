@@ -49,7 +49,7 @@ export class AIService {
     private async groqChat(messages: Array<{role: string; content: string}>): Promise<string> {
         const key = this.configService.get<string>('GROQ_API_KEY');
         if (!key) throw new Error('Groq API key is not configured');
-        const model = this.configService.get<string>('GROQ_CHAT_MODEL') || 'openai/gpt-oss-20b';
+        const model = this.configService.get<string>('GROQ_CHAT_MODEL') || this.configService.get<string>('GROQ_MODEL') || 'llama-3.1-8b-instant';
         const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
             method: 'POST',
             headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -66,7 +66,7 @@ export class AIService {
     private async openRouterChat(messages: Array<{role: string; content: string}>): Promise<string> {
         const key = this.configService.get<string>('OPENROUTER_API_KEY');
         if (!key) throw new Error('OpenRouter API key is not configured');
-        const model = this.configService.get<string>('OPENROUTER_CHAT_MODEL') || 'openrouter/auto';
+        const model = this.configService.get<string>('OPENROUTER_CHAT_MODEL') || this.configService.get<string>('OPENROUTER_MODEL') || 'openrouter/free';
         const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
             method: 'POST',
             headers: {
@@ -87,7 +87,7 @@ export class AIService {
 
     private async generateTextWithFailover(messages: Array<{role: string; content: string}>): Promise<{content: string; provider: string}> {
         const providers: Array<{name: string; run: () => Promise<string>}> = [
-            { name: 'Gemini', run: () => this.geminiService.generateResponse(messages[messages.length - 1].content, messages.slice(1, -1).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }))) },
+            { name: 'Gemini', run: () => this.geminiService.generateResponse(messages.map(message => `${message.role.toUpperCase()}: ${message.content}`).join('\n\n')) },
             { name: 'Groq', run: () => this.groqChat(messages) },
             { name: 'OpenRouter', run: () => this.openRouterChat(messages) },
         ];
