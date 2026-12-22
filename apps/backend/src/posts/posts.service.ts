@@ -40,6 +40,9 @@ export class PostsService {
             notificationRecipients = entity.members
                 .filter(member => member.status === 'active' && (entity.type !== 'channel' || member.role === 'subscriber'))
                 .map(member => String(member.userId)).filter(id => id !== String(userId));
+        } else if (createPostDto.ownerType === 'business') {
+            // Preserve the existing business-post compatibility while keeping ownership tied to the signed-in user.
+            if (String(createPostDto.ownerId) !== String(userId)) throw new ForbiddenException('Cannot post as another user');
         } else {
             throw new ForbiddenException('This publishing destination is not supported');
         }
