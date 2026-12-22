@@ -9,6 +9,7 @@ import { Post, PostSchema } from '../posts/schemas/post.schema';
 import { UsersModule } from '../users/users.module';
 import { PostsModule } from '../posts/posts.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { CreatorEntity, CreatorEntitySchema } from '../creator-studio/schemas/creator-entity.schema';
 
 @Module({
     imports: [
@@ -18,6 +19,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
             { name: StudioScene.name, schema: StudioSceneSchema },
             { name: StudioSession.name, schema: StudioSessionSchema },
             { name: Post.name, schema: PostSchema },
+            { name: CreatorEntity.name, schema: CreatorEntitySchema },
         ]),
         UsersModule,
         PostsModule,
