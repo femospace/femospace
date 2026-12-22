@@ -236,23 +236,22 @@ export class VipService {
             purchase.expiresAt = expiresAt;
             await purchase.save();
         } else {
-            // Revoke VIP only when this was the user's last currently-valid approved purchase.
-            const otherActivePurchase: any = await this.vipPurchaseModel.findOne({
-                userId: user._id,
-                _id: { $ne: purchase._id },
-                status: 'completed',
-                expiresAt: { $gt: reviewedAt },
-            }).sort({ expiresAt: -1 }).select('expiresAt').lean().exec();
-            if (otherActivePurchase) {
-                await this.userModel.findByIdAndUpdate(user._id, {
-                    $set: { isVip: true, vipExpiresAt: otherActivePurchase.expiresAt },
-                    $addToSet: { roles: 'vip' },
-                }).exec();
-            } else {
-                await this.userModel.findByIdAndUpdate(user._id, {
-                    $set: { isVip: false, vipExpiresAt: null },
-                    $pull: { roles: 'vip' },
-                }).exec();
+            const selectedIds: string[] = Array.isArray(purchase.accountIds) && purchase.accountIds.length ? purchase.accountIds : ['profile'];
+            if (selectedIds.includes('profile')) {
+                const otherProfilePurchase: any = await this.vipPurchaseModel.findOne({
+                    userId: user._id, _id: { $ne: purchase._id }, status: 'completed', expiresAt: { $gt: reviewedAt },
+                    $or: [{ accountIds: 'profile' }, { accountIds: { $exists: false } }, { accountIds: { $size: 0 } }],
+                }).sort({ expiresAt: -1 }).select('expiresAt').lean().exec();
+                if (otherProfilePurchase) await this.userModel.findByIdAndUpdate(user._id, { $set: { isVip: true, vipExpiresAt: otherProfilePurchase.expiresAt }, $addToSet: { roles: 'vip' } }).exec();
+                else await this.userModel.findByIdAndUpdate(user._id, { $set: { isVip: false, vipExpiresAt: null }, $pull: { roles: 'vip' } }).exec();
+            }
+            for (const entityId of selectedIds.filter(id => id !== 'profile' && Types.ObjectId.isValid(id))) {
+                const otherEntityPurchase = await this.vipPurchaseModel.findOne({
+                    userId: user._id, _id: { $ne: purchase._id }, status: 'completed', expiresAt: { $gt: reviewedAt }, accountIds: entityId,
+                }).sort({ expiresAt: -1 }).select('expiresAt').lean().exec();
+                await this.creatorEntityModel.findByIdAndUpdate(entityId, otherEntityPurchase
+                    ? { $set: { isVip: true, vipExpiresAt: otherEntityPurchase.expiresAt } }
+                    : { $set: { isVip: false, vipExpiresAt: null } }).exec();
             }
             purchase.expiresAt = null as any;
             await purchase.save();
