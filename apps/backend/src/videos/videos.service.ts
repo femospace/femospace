@@ -366,6 +366,13 @@ export class VideosService {
         return this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.views': 1 } }, { new: true });
     }
 
+    async viewByPost(postId: string, userId: string) {
+        if (!Types.ObjectId.isValid(postId)) throw new NotFoundException('Video post not found');
+        const video = await this.videoModel.findOne({ postId: new Types.ObjectId(postId) }).select('_id').lean().exec();
+        if (!video) throw new NotFoundException('Linked video not found');
+        return this.view(String(video._id), userId);
+    }
+
     async getVideoComments(id: string, requesterId: string) {
         const video = await this.findOne(id, requesterId);
         if (!video.postId) return [];
