@@ -246,7 +246,9 @@ export class VideosService {
             stream.totalViews = (stream.totalViews || 0) + 1;
             await stream.save();
             if (stream.videoId) {
-                await this.videoModel.findByIdAndUpdate(stream.videoId, { $inc: { 'metrics.views': 1 } });
+                const video = await this.videoModel.findById(stream.videoId).select('postId').lean().exec();
+                if (video?.postId) await this.postsService.recordView(String(video.postId));
+                else await this.videoModel.findByIdAndUpdate(stream.videoId, { $inc: { 'metrics.views': 1 } });
             }
         }
         return { streamId, videoId: String(stream.videoId || ''), roomName: stream.roomName, title: stream.title, ...credentials };
@@ -337,9 +339,11 @@ export class VideosService {
         const video = await this.findOne(id, userId);
         const alreadyLiked = (video.likes || []).some((item: any) => String(item) === userId);
         if (alreadyLiked) {
+            if (video.postId) return { ...(await this.postsService.react(userId, String(video.postId), 'like')), liked: false };
             await this.videoModel.findByIdAndUpdate(id, { $pull: { likes: userId }, $inc: { 'metrics.likes': -1 } });
             return { liked: false };
         }
+        if (video.postId) return { ...(await this.postsService.react(userId, String(video.postId), 'like')), liked: true };
         await this.videoModel.findByIdAndUpdate(id, { $addToSet: { likes: userId }, $inc: { 'metrics.likes': 1 } });
         if (String(video.creatorId) !== userId) {
             const actor = await this.usersService.findById(userId);
@@ -357,12 +361,14 @@ export class VideosService {
     async save(id: string, userId: string) {
         const video = await this.findOne(id, userId);
         const alreadySaved = (video.savedBy || []).some((item: any) => String(item) === userId);
+        if (video.postId) return this.postsService.savePost(userId, String(video.postId));
         await this.videoModel.findByIdAndUpdate(id, alreadySaved ? { $pull: { savedBy: userId } } : { $addToSet: { savedBy: userId } });
         return { saved: !alreadySaved };
     }
 
     async view(id: string, userId: string) {
-        await this.findOne(id, userId);
+        const video = await this.findOne(id, userId);
+        if (video.postId) return this.postsService.recordView(String(video.postId));
         return this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.views': 1 } }, { new: true });
     }
 
@@ -385,7 +391,6 @@ export class VideosService {
         const text = String(content || '').trim();
         if (!text || text.length > 2000) throw new BadRequestException('Comment must be between 1 and 2000 characters');
         const comment = await this.postsService.addComment(userId, String(video.postId), text, parentId);
-        await this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.comments': 1 } });
         return comment;
     }
 
@@ -399,7 +404,8 @@ export class VideosService {
             media: [{ url: video.url, type: 'video', thumbnailUrl: video.thumbnailUrl || video.url }],
             parentId: video.postId,
         } as any);
-        await this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.shares': 1 } });
+        if (video.postId) await this.postsService.sharePost(String(video.postId));
+        else await this.videoModel.findByIdAndUpdate(id, { $inc: { 'metrics.shares': 1 } });
         return { success: true };
     }
 
