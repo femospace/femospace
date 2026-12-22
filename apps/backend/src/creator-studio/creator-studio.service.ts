@@ -28,7 +28,9 @@ export class CreatorStudioService {
     const slug = String(body?.slug || name).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
     if (slug.length < 3) throw new BadRequestException('Choose a longer unique name');
     if (await this.entities.exists({ slug })) throw new ConflictException('This page, group or channel address is already taken');
-    const visibility = ['public','private','hidden'].includes(body.visibility) ? body.visibility : (type === 'group' ? 'private' : 'public');
+    const creatorSettings = await this.settings.findOne({userId:new Types.ObjectId(userId)}).lean().exec();
+    const configuredVisibility = type === 'page' ? creatorSettings?.defaultPageVisibility : type === 'group' ? creatorSettings?.defaultGroupVisibility : creatorSettings?.defaultChannelVisibility;
+    const visibility = ['public','private','hidden'].includes(body.visibility) ? body.visibility : (configuredVisibility || (type === 'group' ? 'private' : 'public'));
     const entity = await this.entities.create({
       type, name, slug, description: String(body.description || '').trim().slice(0,2000),
       ownerId: new Types.ObjectId(userId), visibility,
