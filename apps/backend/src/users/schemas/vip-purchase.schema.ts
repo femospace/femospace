@@ -11,6 +11,9 @@ export class VipPurchase {
     @Prop({ required: true })
     amount: number;
 
+    @Prop({ type: [String], default: [] })
+    accountIds: string[];
+
     @Prop({ required: true, enum: ['card', 'paypal', 'crypto', 'wallet', 'stripe', 'binance', 'skrill', 'bank-transfer', 'payoneer', 'google'] })
     paymentMethod: string;
 
