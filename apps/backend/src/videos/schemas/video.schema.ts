@@ -17,8 +17,14 @@ export class Video {
     @Prop()
     thumbnailUrl: string;
 
-    @Prop({ required: true })
+    @Prop({ required: true, index: true })
     creatorId: string;
+
+    @Prop({ enum: ['user', 'page', 'group', 'channel'], default: 'user', index: true })
+    ownerType: string;
+
+    @Prop({ type: Types.ObjectId, index: true })
+    ownerId?: Types.ObjectId;
 
     @Prop({ enum: ['reel', 'video', 'live'], required: true })
     type: string;
