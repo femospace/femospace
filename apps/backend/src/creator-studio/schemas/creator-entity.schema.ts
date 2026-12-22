@@ -19,6 +19,9 @@ export class CreatorEntity {
   @Prop({ required: true, unique: true, lowercase: true, trim: true, index: true }) slug: string;
   @Prop({ maxlength: 10000, default: '' }) description: string;
   @Prop({ maxlength: 10000, default: '' }) bio: string;
+  @Prop({ default: '' }) location: string;
+  @Prop({ type: Object, default: {} }) socialLinks: Record<string, string>;
+  @Prop({ default: null }) nameChangedAt?: Date;
   @Prop({ default: '' }) coverUrl: string;
   @Prop({ type: [{ userId: { type: Types.ObjectId, ref: 'User' }, status: { type: String, enum: ['pending','active','declined'], default: 'pending' } }], default: [] }) authorInvites: any[];
   @Prop({ type: [String], default: [] }) targetCountries: string[];
