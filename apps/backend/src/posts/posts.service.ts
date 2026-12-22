@@ -193,7 +193,6 @@ export class PostsService {
                 // Remove reaction if same type (toggle)
                 await existing.deleteOne();
                 await this.updatePostStats(postId, 'likes', -1);
-                await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $pull: { likes: userId }, $inc: { 'metrics.likes': -1 } });
                 return { removed: true };
             } else {
                 // Update reaction type
@@ -206,7 +205,6 @@ export class PostsService {
             const reaction = new this.reactionModel({ postId, userId, type });
             await reaction.save();
             await this.updatePostStats(postId, 'likes', 1);
-            await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $addToSet: { likes: userId }, $inc: { 'metrics.likes': 1 } });
             if (targetPost && String(targetPost.ownerId) !== userId) {
                 const actor = await this.usersService.findById(userId);
                 const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
@@ -244,7 +242,6 @@ export class PostsService {
         });
         const savedComment = await comment.save();
         await this.updatePostStats(postId, 'comments', 1);
-        await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $inc: { 'metrics.comments': 1 } });
         const creatorOwned = Boolean(targetPost && ['page','group','channel'].includes(targetPost.ownerType));
         const recipientId = parentComment ? String(parentComment.userId) : targetPost && !creatorOwned ? String(targetPost.ownerId) : '';
         if (creatorOwned && !parentComment) {
@@ -463,6 +460,26 @@ export class PostsService {
             if (entity) post.creatorEntity={id:String(entity._id),type:entity.type,name:entity.name,slug:entity.slug,avatarUrl:entity.avatarUrl||'',coverUrl:entity.coverUrl||''};
         }
         return posts;
+    }
+
+    async getPostEngagementSnapshot(postId: string, viewerId: string) {
+        if (!Types.ObjectId.isValid(postId)) return null;
+        const post = await this.postModel.findById(postId).select('stats savedBy').lean().exec();
+        if (!post) return null;
+        const [reactions, viewerReaction] = await Promise.all([
+            this.reactionModel.find({ postId: new Types.ObjectId(postId) }).distinct('userId').exec(),
+            this.reactionModel.findOne({ postId: new Types.ObjectId(postId), userId: new Types.ObjectId(viewerId) }).select('_id').lean().exec(),
+        ]);
+        return {
+            views: Number(post.stats?.views || 0),
+            likes: Number(post.stats?.likes || reactions.length),
+            comments: Number(post.stats?.comments || 0),
+            shares: Number(post.stats?.shares || 0),
+            saves: Number(post.stats?.saves || 0),
+            likedBy: reactions.map((id: any) => String(id)),
+            isLiked: Boolean(viewerReaction),
+            isSaved: (post.savedBy || []).some((id: any) => String(id) === viewerId),
+        };
     }
 
     async recordView(postId: string) {
