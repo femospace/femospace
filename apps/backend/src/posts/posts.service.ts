@@ -8,6 +8,7 @@ import { CreatePostDto } from './dto/create-post.dto';
 import { UsersService } from '../users/users.service';
 import { FollowsService } from '../follows/follows.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { CreatorEntity, CreatorEntityDocument } from '../creator-studio/schemas/creator-entity.schema';
 
 @Injectable()
 export class PostsService {
@@ -15,19 +16,33 @@ export class PostsService {
         @InjectModel(Post.name) private postModel: Model<PostDocument>,
         @InjectModel(Comment.name) private commentModel: Model<CommentDocument>,
         @InjectModel(Reaction.name) private reactionModel: Model<ReactionDocument>,
+        @InjectModel(CreatorEntity.name) private creatorEntityModel: Model<CreatorEntityDocument>,
         private usersService: UsersService,
         private followsService: FollowsService,
         private notificationsService: NotificationsService,
     ) { }
 
     async create(userId: string, createPostDto: CreatePostDto): Promise<PostDocument> {
-        // Authorization check: ensure the user is posting as themselves (string compare)
-        if (createPostDto.ownerType === 'user' && createPostDto.ownerId.toString() !== userId.toString()) {
-            throw new ForbiddenException('Cannot post as another user');
-        }
-
         const user = await this.usersService.findById(userId);
         if (!user) throw new NotFoundException('User not found');
+        if (!Types.ObjectId.isValid(createPostDto.ownerId)) throw new ForbiddenException('Invalid publishing destination');
+        let actualOwnerId = new Types.ObjectId(userId);
+        let notificationRecipients: string[] = [];
+        if (createPostDto.ownerType === 'user') {
+            if (String(createPostDto.ownerId) !== String(userId)) throw new ForbiddenException('Cannot post as another user');
+        } else if (['page', 'group', 'channel'].includes(createPostDto.ownerType)) {
+            const entity = await this.creatorEntityModel.findById(createPostDto.ownerId).exec();
+            if (!entity || entity.status !== 'active' || entity.type !== createPostDto.ownerType) throw new NotFoundException('Publishing destination not found');
+            const isOwner = String(entity.ownerId) === String(userId);
+            const isAdmin = entity.members.some(member => String(member.userId) === String(userId) && member.status === 'active' && ['owner','admin'].includes(member.role));
+            if (!isOwner && !isAdmin) throw new ForbiddenException('You do not have publishing permission for this destination');
+            actualOwnerId = entity._id as Types.ObjectId;
+            notificationRecipients = entity.members
+                .filter(member => member.status === 'active' && (entity.type !== 'channel' || member.role === 'subscriber'))
+                .map(member => String(member.userId)).filter(id => id !== String(userId));
+        } else {
+            throw new ForbiddenException('This publishing destination is not supported');
+        }
 
         // Run automatic content analysis
         const safetyLevel = this.analyzeContent(createPostDto);
@@ -40,20 +55,23 @@ export class PostsService {
         const createdPost = new this.postModel({
             ...createPostDto,
             // Always use the authenticated userId as the ownerId for user posts
-            ownerId: new Types.ObjectId(userId),
+            ownerId: actualOwnerId,
             contentSafetyLevel: safetyLevel,
         });
 
         const savedPost = await createdPost.save();
         if ((!savedPost.status || savedPost.status === 'published') && (savedPost.visibility === 'public' || !savedPost.visibility)) {
-            const followers = await this.followsService.getFollowers(userId, 1000, 0);
+            const followers = createPostDto.ownerType === 'user' ? await this.followsService.getFollowers(userId, 1000, 0) : [];
             const senderName = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'Someone';
             const contentType = savedPost.type === 'reel' ? 'reel' : savedPost.type === 'video' ? 'video' : 'post';
-            await this.notificationsService.createMany(followers.map((row: any) => ({
-                userId: String(row.followerId?._id || row.followerId), type: 'new_content', category: 'content',
+            const recipients = createPostDto.ownerType === 'user'
+                ? followers.map((row: any) => String(row.followerId?._id || row.followerId))
+                : notificationRecipients;
+            if (recipients.length) await this.notificationsService.createMany([...new Set(recipients)].map((recipientId: string) => ({
+                userId: recipientId, type: 'new_content', category: createPostDto.ownerType === 'user' ? 'content' : 'community',
                 title: `New ${contentType}`, message: `${senderName} shared a new ${contentType}.`,
                 senderId: userId, senderName, senderUsername: user.username, senderAvatarUrl: user.profile?.avatarUrl,
-                entityType: contentType, entityId: String(savedPost._id), priority: 'low' as const,
+                entityType: createPostDto.ownerType, entityId: String(savedPost._id), priority: 'low' as const,
             })));
             const mentions = Array.isArray((createPostDto as any).mentions) ? (createPostDto as any).mentions : [];
             const mentionedIds = [...new Set(mentions.map((id: any) => String(typeof id === 'string' ? id : id?.userId || id?._id || '')).filter((id: string) => Types.ObjectId.isValid(id) && id !== userId))];
