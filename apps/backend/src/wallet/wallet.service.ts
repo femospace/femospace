@@ -185,23 +185,16 @@ export class WalletService {
 
     private async refreshDailyFreeAICredits(userId: string): Promise<void> {
         if (!Types.ObjectId.isValid(userId)) throw new BadRequestException('Invalid user ID for daily AI credits');
+
         const id = new Types.ObjectId(userId);
         const today = this.utcDayKey();
         await this.getOrCreateWallet(userId);
 
-        // Grant the daily allowance once per UTC day. Also repair legacy wallet
-        // documents where the new allowance fields were never persisted.
-        await this.walletModel.updateOne(
-            {
-                userId: id,
-                $or: [
-                    { dailyFreeAICreditsDate: { $exists: false } },
-                    { dailyFreeAICreditsDate: null },
-                    { dailyFreeAICreditsDate: { $ne: today } },
-                    { dailyFreeAICredits: { $exists: false } },
-                    { dailyFreeAICredits: null },
-                ],
-            },
+        // Use the native MongoDB collection here. Older wallet documents predate
+        // the AI-credit fields, and bypassing Mongoose update casting/strict mode
+        // ensures the daily allowance fields are actually persisted.
+        await this.walletModel.collection.updateOne(
+            { userId: id, dailyFreeAICreditsDate: { $ne: today } },
             {
                 $set: {
                     dailyFreeAICredits: this.DAILY_FREE_AI_CREDITS,
@@ -210,8 +203,19 @@ export class WalletService {
             },
         );
 
-        const wallet = await this.walletModel.findOne({ userId: id }).select('dailyFreeAICredits dailyFreeAICreditsDate').lean();
-        if (!wallet || wallet.dailyFreeAICreditsDate !== today || typeof wallet.dailyFreeAICredits !== 'number') {
+        const wallet = await this.walletModel.collection.findOne(
+            { userId: id },
+            { projection: { dailyFreeAICredits: 1, dailyFreeAICreditsDate: 1 } },
+        );
+
+        if (
+            !wallet ||
+            wallet.dailyFreeAICreditsDate !== today ||
+            typeof wallet.dailyFreeAICredits !== 'number' ||
+            !Number.isFinite(wallet.dailyFreeAICredits) ||
+            wallet.dailyFreeAICredits < 0
+        ) {
+            this.logger?.error?.('Daily free AI credits could not be initialized for wallet record');
             throw new BadRequestException('Daily free AI credits could not be initialized. Please try again shortly.');
         }
     }
