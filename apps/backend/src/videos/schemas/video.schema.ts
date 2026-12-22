@@ -38,11 +38,12 @@ export class Video {
     @Prop({ type: [String], default: [] })
     savedBy: string[];
 
-    @Prop({ type: Object, default: { likes: 0, views: 0, shares: 0, comments: 0 } })
+    @Prop({ type: Object, default: { likes: 0, views: 0, shares: 0, saves: 0, comments: 0 } })
     metrics: {
         likes: number;
         views: number;
         shares: number;
+        saves: number;
         comments: number;
     };
 
