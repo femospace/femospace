@@ -57,7 +57,7 @@ export class CreatorStudioService {
     return entity;
   }
   async listMine(userId: string, type?: string) {
-    const filter: any = { status: 'active', $or: [{ ownerId: userId }, { members: { $elemMatch: { userId: new Types.ObjectId(userId), status: 'active' } } }] };
+    const filter: any = { status: 'active', $or: [{ ownerId: new Types.ObjectId(userId) }, { members: { $elemMatch: { userId: new Types.ObjectId(userId), role: { $in: ['owner', 'admin'] }, status: 'active' } } }] };
     if (type) filter.type = this.normalizeType(type);
     return this.entities.find(filter).sort({ updatedAt: -1 }).lean().exec();
   }
