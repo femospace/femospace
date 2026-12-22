@@ -177,43 +177,80 @@ export class WalletService {
         }
     }
 
-    async deductAICredits(userId: string, amount: number, toolName: string): Promise<void> {
+    private readonly DAILY_FREE_AI_CREDITS = 8;
+
+    private utcDayKey(date = new Date()): string {
+        return date.toISOString().slice(0, 10);
+    }
+
+    private async refreshDailyFreeAICredits(userId: string): Promise<void> {
+        const id = new Types.ObjectId(userId);
+        await this.getOrCreateWallet(userId);
+        await this.walletModel.updateOne(
+            { userId: id, dailyFreeAICreditsDate: { $ne: this.utcDayKey() } },
+            { $set: { dailyFreeAICredits: this.DAILY_FREE_AI_CREDITS, dailyFreeAICreditsDate: this.utcDayKey() } },
+        );
+    }
+
+    async deductAICredits(userId: string, amount: number, toolName: string): Promise<'daily-free' | 'wallet'> {
         if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0) {
             throw new BadRequestException('Invalid AI credit charge');
         }
+        await this.refreshDailyFreeAICredits(userId);
         const session = await this.connection.startSession();
+        let source: 'daily-free' | 'wallet' = 'wallet';
         try {
             await session.withTransaction(async () => {
-                const wallet = await this.walletModel.findOneAndUpdate(
-                    { userId: new Types.ObjectId(userId), availableBalance: { $gte: amount } },
-                    { $inc: { availableBalance: -amount } },
+                const id = new Types.ObjectId(userId);
+                const freeWallet = await this.walletModel.findOneAndUpdate(
+                    { userId: id, dailyFreeAICredits: { $gte: amount }, dailyFreeAICreditsDate: this.utcDayKey() },
+                    { $inc: { dailyFreeAICredits: -amount } },
                     { new: true, session },
                 );
-                if (!wallet) throw new BadRequestException(`Insufficient balance for AI Tool: ${toolName}`);
+                if (freeWallet) {
+                    source = 'daily-free';
+                } else {
+                    const paidWallet = await this.walletModel.findOneAndUpdate(
+                        { userId: id, availableBalance: { $gte: amount } },
+                        { $inc: { availableBalance: -amount } },
+                        { new: true, session },
+                    );
+                    if (!paidWallet) throw new BadRequestException(`Insufficient balance for AI Tool: ${toolName}. Your daily free AI credits may be used up.`);
+                    source = 'wallet';
+                }
                 await this.transactionModel.create([{
-                    userId: new Types.ObjectId(userId), type: 'ai-credit', amount,
+                    userId: id, type: 'ai-credit', amount,
                     method: 'femo-wallet', referenceId: toolName,
                     description: `AI Usage: ${toolName}`,
-                    metadata: { category: 'ai-credit', toolName }, status: 'completed',
+                    metadata: { category: 'ai-credit', toolName, source }, status: 'completed',
                 }], { session });
             });
+            return source;
         } finally {
             await session.endSession();
         }
     }
 
-    async refundAICredits(userId: string, amount: number, toolName: string, reason: string): Promise<void> {
+    async refundAICredits(userId: string, amount: number, toolName: string, reason: string, source: 'daily-free' | 'wallet' = 'wallet'): Promise<void> {
         if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0) {
             throw new BadRequestException('Invalid AI credit refund');
         }
         const session = await this.connection.startSession();
         try {
             await session.withTransaction(async () => {
-                await this.walletModel.findOneAndUpdate(
-                    { userId: new Types.ObjectId(userId) },
-                    { $inc: { availableBalance: amount } },
-                    { new: true, upsert: true, setDefaultsOnInsert: true, session },
-                );
+                const id = new Types.ObjectId(userId);
+                const restoredFree = source === 'daily-free' ? await this.walletModel.findOneAndUpdate(
+                    { userId: id, dailyFreeAICreditsDate: this.utcDayKey() },
+                    { $inc: { dailyFreeAICredits: amount } },
+                    { new: true, session },
+                ) : null;
+                if (!restoredFree) {
+                    await this.walletModel.findOneAndUpdate(
+                        { userId: id },
+                        { $inc: { availableBalance: amount } },
+                        { new: true, upsert: true, setDefaultsOnInsert: true, session },
+                    );
+                }
                 await this.transactionModel.create([{
                     userId: new Types.ObjectId(userId),
                     type: 'refund',
@@ -221,7 +258,7 @@ export class WalletService {
                     method: 'femo-wallet',
                     referenceId: `ai-refund:${new Types.ObjectId().toString()}`,
                     description: `AI credit refund: ${toolName}`,
-                    metadata: { category: 'ai-credit-refund', toolName, reason },
+                    metadata: { category: 'ai-credit-refund', toolName, reason, source },
                     status: 'completed',
                 }], { session });
             });
@@ -267,6 +304,7 @@ export class WalletService {
     }
 
     async getWalletStats(userId: string): Promise<Wallet> {
+        await this.refreshDailyFreeAICredits(userId);
         return await this.getOrCreateWallet(userId);
     }
 }
