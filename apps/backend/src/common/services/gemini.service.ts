@@ -12,7 +12,7 @@ export class GeminiService {
         const apiKey = this.configService.get<string>('GEMINI_API_KEY');
         if (apiKey) {
             this.genAI = new GoogleGenerativeAI(apiKey);
-            this.model = this.genAI.getGenerativeModel({ model: 'gemini-3.8-flash' });
+            this.model = this.genAI.getGenerativeModel({ model: this.configService.get<string>('GEMINI_CHAT_MODEL') || 'gemini-2.5-flash' });
             this.logger.log('Gemini provider configured.');
         } else {
             this.logger.warn('GEMINI_API_KEY is not configured.');
@@ -70,7 +70,7 @@ export class GeminiService {
         if (!this.genAI) {
             throw new ServiceUnavailableException('Gemini provider is not configured.');
         }
-        const model = this.genAI.getGenerativeModel({ model: 'gemini-3.8-flash' });
+        const model = this.genAI.getGenerativeModel({ model: this.configService.get<string>('GEMINI_CHAT_MODEL') || 'gemini-2.5-flash' });
         const result = await model.generateContent(`Task: ${task}\nContent: ${text}`);
         return result.response.text();
     }
