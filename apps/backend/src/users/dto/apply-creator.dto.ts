@@ -2,6 +2,8 @@ import { IsString, IsArray, IsNotEmpty, MinLength, ArrayMinSize } from 'class-va
 
 export class ApplyCreatorDto {
     @IsString()
+    accountId?: string;
+    @IsString()
     @IsNotEmpty()
     @MinLength(2)
     fullName: string;
