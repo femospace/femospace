@@ -7,6 +7,7 @@ import { User, UserDocument } from './schemas/user.schema';
 import { VipPurchase, VipPurchaseDocument } from './schemas/vip-purchase.schema';
 import { BuyVipDto } from './dto/buy-vip.dto';
 import { Notification, NotificationDocument } from '../notifications/schemas/notification.schema';
+import { CreatorEntity, CreatorEntityDocument } from '../creator-studio/schemas/creator-entity.schema';
 
 @Injectable()
 export class VipService {
@@ -14,11 +15,27 @@ export class VipService {
         @InjectModel(User.name) private userModel: Model<UserDocument>,
         @InjectModel(VipPurchase.name) private vipPurchaseModel: Model<VipPurchaseDocument>,
         @InjectModel(Notification.name) private notificationModel: Model<NotificationDocument>,
+        @InjectModel(CreatorEntity.name) private creatorEntityModel: Model<CreatorEntityDocument>,
         private readonly config: ConfigService,
     ) { }
 
     private readonly VIP_MONTHLY_PRICE = 8.00;
     private readonly VIP_FIRST_MONTH_PRICE = 0.99;
+
+    private async validateAccountIds(userId: string, accountIds: string[] = ['profile']) {
+        const ids = Array.from(new Set((Array.isArray(accountIds) ? accountIds : ['profile']).map(v => String(v))));
+        if (!ids.length || ids.length > 50) throw new BadRequestException('Select between 1 and 50 accounts.');
+        const entityIds = ids.filter(id => id !== 'profile');
+        if (entityIds.some(id => !Types.ObjectId.isValid(id))) throw new BadRequestException('Invalid selected account.');
+        if (entityIds.length) {
+            const allowed = await this.creatorEntityModel.find({ _id: { $in: entityIds.map(id => new Types.ObjectId(id)) }, status: 'active', $or: [
+                { ownerId: new Types.ObjectId(userId) },
+                { members: { $elemMatch: { userId: new Types.ObjectId(userId), role: { $in: ['owner', 'admin'] }, status: 'active' } } },
+            ] }).select('_id').lean().exec();
+            if (allowed.length !== entityIds.length) throw new BadRequestException('You can only purchase VIP for creator accounts you own or administer.');
+        }
+        return ids;
+    }
 
     private async reservePrice(userId: string) {
         const previous = await this.vipPurchaseModel.findOne({
@@ -34,7 +51,8 @@ export class VipService {
         return { amount: this.VIP_FIRST_MONTH_PRICE, isIntroOffer: true };
     }
 
-    async getVipPricing(userId: string) {
+    async getVipPricing(userId: string, accountIds: string[] = ['profile']) {
+        const selectedAccountIds = await this.validateAccountIds(userId, accountIds);
         const previous = await this.vipPurchaseModel.findOne({
             userId: new Types.ObjectId(userId),
             $or: [{ status: 'completed' }, { status: 'pending', isIntroOffer: true }],
@@ -47,17 +65,24 @@ export class VipService {
             firstMonthPrice: firstPurchaseEligible ? this.VIP_FIRST_MONTH_PRICE : null,
             isFirstPurchaseEligible: firstPurchaseEligible,
             offerPending: Boolean(previous?.status === 'pending' && previous?.isIntroOffer),
+            selectedCount: selectedAccountIds.length,
+            totalMonthlyPrice: this.VIP_MONTHLY_PRICE * selectedAccountIds.length,
+            totalFirstMonthPrice: (firstPurchaseEligible ? this.VIP_FIRST_MONTH_PRICE : this.VIP_MONTHLY_PRICE) * selectedAccountIds.length,
+            selectedAccountIds,
         };
     }
 
-    async buyVip(userId: string, buyVipDto: BuyVipDto): Promise<VipPurchaseDocument> {
+    async buyVip(userId: string, buyVipDto: BuyVipDto & { accountIds?: string[] }): Promise<VipPurchaseDocument> {
         const user = await this.userModel.findById(userId);
         if (!user) throw new NotFoundException('User not found');
         const { durationMonths, paymentMethod, transactionId, proofUrl } = buyVipDto;
+        const accountIds = await this.validateAccountIds(userId, buyVipDto.accountIds || ['profile']);
         if (durationMonths !== 1) throw new BadRequestException('VIP subscriptions are monthly only.');
+        const accountIds = await this.validateAccountIds(userId, requestedAccountIds);
         const { amount, isIntroOffer } = await this.reservePrice(userId);
+        const totalAmount = amount * accountIds.length;
         const purchase = new this.vipPurchaseModel({
-            userId: new Types.ObjectId(userId), amount, paymentMethod,
+            userId: new Types.ObjectId(userId), amount: amount * accountIds.length, accountIds, paymentMethod,
             transactionId: transactionId || undefined, proofUrl: proofUrl || undefined,
             durationMonths: 1, isIntroOffer,
             ...(isIntroOffer ? { introOfferKey: userId } : {}),
@@ -71,7 +96,7 @@ export class VipService {
         return purchase;
     }
 
-    async createStripeCheckout(userId: string, durationMonths: number) {
+    async createStripeCheckout(userId: string, durationMonths: number, requestedAccountIds: string[] = ['profile']) {
         if (durationMonths !== 1) throw new BadRequestException('VIP subscriptions are monthly only.');
         const user = await this.userModel.findById(userId);
         if (!user) throw new NotFoundException('User not found');
@@ -80,7 +105,7 @@ export class VipService {
         if (!secret) throw new BadRequestException('Stripe is not configured');
         const stripe = new Stripe(secret, { apiVersion: '2025-02-24-preview' as any });
         const purchase = await this.vipPurchaseModel.create({
-            userId: new Types.ObjectId(userId), amount, paymentMethod: 'stripe',
+            userId: new Types.ObjectId(userId), amount: totalAmount, accountIds, paymentMethod: 'stripe',
             durationMonths: 1, isIntroOffer,
             ...(isIntroOffer ? { introOfferKey: userId } : {}),
             status: 'pending',
@@ -91,11 +116,11 @@ export class VipService {
         session = await stripe.checkout.sessions.create({
             mode: 'payment', payment_method_types: ['card'],
             line_items: [{ price_data: { currency: 'usd', unit_amount: Math.round(amount * 100),
-                product_data: { name: 'FemoSpace VIP Badge', description: '1 month VIP access' } }, quantity: 1 }],
+                product_data: { name: 'FemoSpace VIP Badge', description: '1 month VIP access for ' + accountIds.length + ' selected account(s)' } }, quantity: accountIds.length }],
             success_url: frontend + '/vip?payment=processing',
             cancel_url: frontend + '/vip?payment=cancelled',
             client_reference_id: String(purchase._id),
-            metadata: { vipPurchaseId: String(purchase._id), userId, isIntroOffer: String(isIntroOffer) },
+            metadata: { vipPurchaseId: String(purchase._id), userId, isIntroOffer: String(isIntroOffer), accountIds: JSON.stringify(accountIds) },
         });
         } catch (error) {
             await this.vipPurchaseModel.deleteOne({ _id: purchase._id, status: 'pending' });
@@ -127,9 +152,10 @@ export class VipService {
         }
         const expiresAt = new Date();
         expiresAt.setMonth(expiresAt.getMonth() + purchase.durationMonths);
-        await this.userModel.findByIdAndUpdate(purchase.userId, {
-            $set: { isVip: true, vipExpiresAt: expiresAt }, $addToSet: { roles: 'vip' },
-        });
+        const accountIds: string[] = Array.isArray((purchase as any).accountIds) && (purchase as any).accountIds.length ? (purchase as any).accountIds : ['profile'];
+        if (accountIds.includes('profile')) await this.userModel.findByIdAndUpdate(purchase.userId, { $set: { isVip: true, vipExpiresAt: expiresAt }, $addToSet: { roles: 'vip' } });
+        const entityIds = accountIds.filter(id => id !== 'profile' && Types.ObjectId.isValid(id));
+        if (entityIds.length) await this.creatorEntityModel.updateMany({ _id: { $in: entityIds } }, { $set: { isVip: true, vipExpiresAt: expiresAt } });
         purchase.expiresAt = expiresAt;
         await purchase.save();
         return purchase;
@@ -203,9 +229,10 @@ export class VipService {
         if (approve) {
             expiresAt = new Date(reviewedAt);
             expiresAt.setMonth(expiresAt.getMonth() + Number(purchase.durationMonths || 1));
-            await this.userModel.findByIdAndUpdate(user._id, {
-                $set: { isVip: true, vipExpiresAt: expiresAt }, $addToSet: { roles: 'vip' },
-            }).exec();
+            const accountIds: string[] = Array.isArray(purchase.accountIds) && purchase.accountIds.length ? purchase.accountIds : ['profile'];
+            if (accountIds.includes('profile')) await this.userModel.findByIdAndUpdate(user._id, { $set: { isVip: true, vipExpiresAt: expiresAt }, $addToSet: { roles: 'vip' } }).exec();
+            const entityIds = accountIds.filter(id => id !== 'profile' && Types.ObjectId.isValid(id));
+            if (entityIds.length) await this.creatorEntityModel.updateMany({ _id: { $in: entityIds } }, { $set: { isVip: true, vipExpiresAt: expiresAt } }).exec();
             purchase.expiresAt = expiresAt;
             await purchase.save();
         } else {
