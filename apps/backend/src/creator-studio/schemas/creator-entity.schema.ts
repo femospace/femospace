@@ -9,6 +9,7 @@ export class CreatorMember {
   @Prop({ enum: ['owner', 'admin', 'moderator', 'member', 'subscriber'], default: 'member' }) role: string;
   @Prop({ enum: ['active', 'pending', 'banned'], default: 'active' }) status: string;
   @Prop({ default: Date.now }) joinedAt: Date;
+  @Prop({ enum: ['owner','admin','moderator','member','subscriber','author'], default: 'member' }) role: string;
 }
 const CreatorMemberSchema = SchemaFactory.createForClass(CreatorMember);
 
@@ -17,13 +18,16 @@ export class CreatorEntity {
   @Prop({ required: true, enum: ['page', 'group', 'channel'], index: true }) type: string;
   @Prop({ required: true, trim: true, maxlength: 80 }) name: string;
   @Prop({ required: true, unique: true, lowercase: true, trim: true, index: true }) slug: string;
-  @Prop({ maxlength: 2000, default: '' }) description: string;
+  @Prop({ maxlength: 750, default: '' }) description: string;
+  @Prop({ maxlength: 100, default: '' }) bio: string;
+  @Prop({ default: '' }) coverUrl: string;
+  @Prop({ type: [{ userId: { type: Types.ObjectId, ref: 'User' }, status: { type: String, enum: ['pending','active','declined'], default: 'pending' } }], default: [] }) authorInvites: any[];
+  @Prop({ type: [String], default: [] }) targetCountries: string[];
   @Prop({ type: Types.ObjectId, required: true, ref: 'User', index: true }) ownerId: Types.ObjectId;
   @Prop({ enum: ['public', 'private', 'hidden'], default: 'public', index: true }) visibility: string;
   @Prop({ type: [CreatorMemberSchema], default: [] }) members: CreatorMember[];
   @Prop({ type: [String], default: [] }) categories: string[];
   @Prop({ default: '' }) avatarUrl: string;
-  @Prop({ default: '' }) coverUrl: string;
   @Prop({ default: 'active', enum: ['active', 'restricted', 'deleted'], index: true }) status: string;
   @Prop({ default: 0 }) postCount: number;
 }
