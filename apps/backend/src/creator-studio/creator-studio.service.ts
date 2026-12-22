@@ -35,9 +35,9 @@ export class CreatorStudioService {
     const bio=String(body.bio||'').trim();
     if(description.split(/\s+/).filter(Boolean).length>750) throw new BadRequestException('Description must be 750 words or fewer');
     if(bio.split(/\s+/).filter(Boolean).length>100) throw new BadRequestException('Bio must be 100 words or fewer');
-    const targetCountries=Array.isArray(body.targetCountries)?[...new Set(body.targetCountries.map((v:any)=>String(v).trim().toUpperCase()).filter(Boolean))].slice(0,30):[];
-    const authorIds=Array.isArray(body.authorIds)?[...new Set(body.authorIds.map((v:any)=>String(v)).filter((v:string)=>Types.ObjectId.isValid(v)&&v!==userId))].slice(0,5):[];
-    const entity = await this.entities.create({
+    const targetCountries: string[] = Array.isArray(body.targetCountries) ? Array.from(new Set<string>((body.targetCountries as any[]).map((v:any)=>String(v).trim().toUpperCase()).filter((v:string)=>Boolean(v)))).slice(0,30) : [];
+    const authorIds: string[] = Array.isArray(body.authorIds) ? Array.from(new Set<string>((body.authorIds as any[]).map((v:any)=>String(v)).filter((v:string)=>Types.ObjectId.isValid(v)&&v!==userId))).slice(0,5) : [];
+    const entity: any = await this.entities.create({
       type, name, slug, description, bio, ownerId: new Types.ObjectId(userId), visibility,
       categories: Array.isArray(body.categories) ? body.categories.slice(0,10).map((v:any)=>String(v).slice(0,40)) : [],
       avatarUrl: String(body.avatarUrl || ''), coverUrl: String(body.coverUrl || ''),
