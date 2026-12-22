@@ -86,12 +86,17 @@ export class PostsService {
             const contentType = savedPost.type === 'reel' ? 'reel' : savedPost.type === 'video' ? 'video' : 'post';
             const recipients = createPostDto.ownerType === 'user'
                 ? followers.map((row: any) => String(row.followerId?._id || row.followerId))
-                : []; // Page, Group and Channel alerts are handled by the isolated Creator Studio inbox.
-            if (recipients.length) await this.notificationsService.createMany([...new Set(recipients)].map((recipientId: string) => ({
-                userId: recipientId, type: 'new_content', category: createPostDto.ownerType === 'user' ? 'content' : 'community',
-                title: `New ${contentType}`, message: `${senderName} shared a new ${contentType}.`,
-                senderId: userId, senderName, senderUsername: user.username, senderAvatarUrl: user.profile?.avatarUrl,
-                entityType: createPostDto.ownerType, entityId: String(savedPost._id), priority: 'low' as const,
+                : notificationRecipients;
+            if (recipients.length) await this.notificationsService.createMany([...new Set(recipients)].filter((recipientId:string)=>recipientId!==String(userId)).map((recipientId: string) => ({
+                userId: recipientId, type: createPostDto.ownerType === 'user' ? 'new_content' : 'creator_new_content',
+                category: createPostDto.ownerType === 'user' ? 'content' : 'community',
+                title: createPostDto.ownerType === 'user' ? `New ${contentType}` : `New ${contentType} from ${creatorEntitySnapshot?.name || 'a creator space'}`,
+                message: createPostDto.ownerType === 'user'
+                  ? `${senderName} shared a new ${contentType}.`
+                  : `${creatorEntitySnapshot?.name || 'A creator space'} published a new ${contentType}.`,
+                senderId: userId, senderName: createPostDto.ownerType === 'user' ? senderName : (creatorEntitySnapshot?.name || senderName),
+                senderUsername: user.username, senderAvatarUrl: user.profile?.avatarUrl,
+                entityType: contentType, entityId: String(savedPost._id), priority: 'medium' as const,
             })));
             const mentions = Array.isArray((createPostDto as any).mentions) ? (createPostDto as any).mentions : [];
             const mentionedIds = [...new Set(mentions.map((id: any) => String(typeof id === 'string' ? id : id?.userId || id?._id || '')).filter((id: string) => Types.ObjectId.isValid(id) && id !== userId))];
