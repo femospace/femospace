@@ -150,7 +150,10 @@ export class CreatorStudioService {
     return {success:true,status:invite.status,entityId:String(entity._id)};
   }
   async myAuthorInvites(userId:string) {
-    return this.entities.find({'authorInvites.userId':new Types.ObjectId(userId),'authorInvites.status':'pending'}).select('type name slug avatarUrl coverUrl ownerId authorInvites').lean().exec();
+    const entities:any[] = await this.entities.find({'authorInvites.userId':new Types.ObjectId(userId),'authorInvites.status':'pending'}).select('type name slug avatarUrl coverUrl ownerId authorInvites').lean().exec();
+    return entities.flatMap((entity:any) => (entity.authorInvites || [])
+      .filter((invite:any) => String(invite.userId) === userId && invite.status === 'pending')
+      .map((invite:any) => ({ _id:String(entity._id), name:entity.name, type:entity.type, slug:entity.slug, avatarUrl:entity.avatarUrl || '', coverUrl:entity.coverUrl || '', ownerId:String(entity.ownerId), invitedAt:invite.createdAt || entity.createdAt })));
   }
 
   async setMemberStatus(userId: string,id:string,memberId:string,status:string) {
