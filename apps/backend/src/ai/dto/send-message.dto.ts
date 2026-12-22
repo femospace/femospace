@@ -1,4 +1,4 @@
-import { IsArray, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class SendAIMessageDto {
     @IsString()
@@ -9,7 +9,11 @@ export class SendAIMessageDto {
     @IsNotEmpty()
     content: string;
 
+    @IsOptional()
+    @IsIn(['chat', 'image'])
+    mode?: 'chat' | 'image';
+
     @IsArray()
     @IsOptional()
-    attachments?: any[]; // Simplified for now
+    attachments?: any[];
 }
