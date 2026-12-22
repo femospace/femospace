@@ -23,9 +23,9 @@ export class CreatorController {
 
     @Get('my-application')
     @UseGuards(JwtAuthGuard)
-    async getMyApplication(@Req() req: any) {
+    async getMyApplication(@Req() req: any, @Query('accountId') accountId = 'profile') {
         const userId = req.user.userId;
-        const application = await this.creatorService.getMyApplication(userId);
+        const application = await this.creatorService.getMyApplication(userId, accountId);
         return {
             success: true,
             data: application,
