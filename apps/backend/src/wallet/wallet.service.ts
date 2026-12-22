@@ -215,7 +215,6 @@ export class WalletService {
             !Number.isFinite(wallet.dailyFreeAICredits) ||
             wallet.dailyFreeAICredits < 0
         ) {
-            this.logger?.error?.('Daily free AI credits could not be initialized for wallet record');
             throw new BadRequestException('Daily free AI credits could not be initialized. Please try again shortly.');
         }
     }
