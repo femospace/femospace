@@ -177,7 +177,7 @@ export class VideosService {
                 type: data.type === 'reel' ? 'reel' : 'video',
                 content: data.description || data.title,
                 visibility: effectiveVisibility, status: 'published',
-                media: [{ url: data.url, type: 'video', ...(data.thumbnailUrl ? { thumbnailUrl: data.thumbnailUrl } : {}) }],
+                media: [{ url: data.url, type: 'video', metadata: { videoId: String(savedVideo._id) }, ...(data.thumbnailUrl ? { thumbnailUrl: data.thumbnailUrl } : {}) }],
             } as any);
             savedVideo.postId = (post as any)._id;
             await savedVideo.save();
@@ -245,6 +245,9 @@ export class VideosService {
         if (String(stream.userId) !== userId) {
             stream.totalViews = (stream.totalViews || 0) + 1;
             await stream.save();
+            if (stream.videoId) {
+                await this.videoModel.findByIdAndUpdate(stream.videoId, { $inc: { 'metrics.views': 1 } });
+            }
         }
         return { streamId, videoId: String(stream.videoId || ''), roomName: stream.roomName, title: stream.title, ...credentials };
     }
