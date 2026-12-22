@@ -1,0 +1,21 @@
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { CreatorStudioService } from './creator-studio.service';
+
+@Controller('creator-studio')
+@UseGuards(JwtAuthGuard)
+export class CreatorStudioController {
+  constructor(private service: CreatorStudioService) {}
+  private userId(req:any) { return req.user.sub || req.user.id || req.user.userId; }
+
+  @Post(':type') create(@Req() req:any,@Param('type') type:string,@Body() body:any) { return this.service.create(this.userId(req),type,body); }
+  @Get('mine') mine(@Req() req:any,@Query('type') type?:string) { return this.service.listMine(this.userId(req),type); }
+  @Get(':type/discover') discover(@Param('type') type:string,@Query('page') page?:string,@Query('limit') limit?:string,@Query('search') search?:string) { return this.service.listPublic(type,Number(page)||1,Number(limit)||20,search||''); }
+  @Get('entity/:id') getOne(@Req() req:any,@Param('id') id:string) { return this.service.getOne(this.userId(req),id); }
+  @Patch('entity/:id') update(@Req() req:any,@Param('id') id:string,@Body() body:any) { return this.service.update(this.userId(req),id,body); }
+  @Delete('entity/:id') remove(@Req() req:any,@Param('id') id:string) { return this.service.remove(this.userId(req),id); }
+  @Post('entity/:id/join') join(@Req() req:any,@Param('id') id:string) { return this.service.join(this.userId(req),id); }
+  @Delete('entity/:id/membership') leave(@Req() req:any,@Param('id') id:string) { return this.service.leave(this.userId(req),id); }
+  @Get('entity/:id/members') members(@Req() req:any,@Param('id') id:string) { return this.service.members(this.userId(req),id); }
+  @Patch('entity/:id/members/:memberId') setMember(@Req() req:any,@Param('id') id:string,@Param('memberId') memberId:string,@Body('status') status:string) { return this.service.setMemberStatus(this.userId(req),id,memberId,status); }
+}
