@@ -31,13 +31,21 @@ export class CreatorStudioService {
     const creatorSettings = await this.settings.findOne({userId:new Types.ObjectId(userId)}).lean().exec();
     const configuredVisibility = type === 'page' ? creatorSettings?.defaultPageVisibility : type === 'group' ? creatorSettings?.defaultGroupVisibility : creatorSettings?.defaultChannelVisibility;
     const visibility = ['public','private','hidden'].includes(body.visibility) ? body.visibility : (configuredVisibility || (type === 'group' ? 'private' : 'public'));
+    const description=String(body.description||'').trim();
+    const bio=String(body.bio||'').trim();
+    if(description.length>750) throw new BadRequestException('Description must be 750 characters or fewer');
+    if(bio.length>100) throw new BadRequestException('Bio must be 100 characters or fewer');
+    const targetCountries=Array.isArray(body.targetCountries)?[...new Set(body.targetCountries.map((v:any)=>String(v).trim().toUpperCase()).filter(Boolean))].slice(0,30):[];
+    const authorIds=Array.isArray(body.authorIds)?[...new Set(body.authorIds.map((v:any)=>String(v)).filter((v:string)=>Types.ObjectId.isValid(v)&&v!==userId))].slice(0,5):[];
     const entity = await this.entities.create({
-      type, name, slug, description: String(body.description || '').trim().slice(0,2000),
-      ownerId: new Types.ObjectId(userId), visibility,
+      type, name, slug, description, bio, ownerId: new Types.ObjectId(userId), visibility,
       categories: Array.isArray(body.categories) ? body.categories.slice(0,10).map((v:any)=>String(v).slice(0,40)) : [],
       avatarUrl: String(body.avatarUrl || ''), coverUrl: String(body.coverUrl || ''),
+      targetCountries,
+      authorInvites:authorIds.map((id:string)=>({userId:new Types.ObjectId(id),status:'pending'})),
       members: [{ userId: new Types.ObjectId(userId), role: 'owner', status: 'active' }],
     });
+    for(const id of authorIds) await this.creatorNotifications.create({recipientId:new Types.ObjectId(id),creatorEntityId:entity._id,type:'member_request',title:'Creator author invitation',message:'You have been invited to publish posts, videos and reels for '+name+'.',targetUrl:'/creator'});
     return entity;
   }
   async listMine(userId: string, type?: string) {
@@ -64,9 +72,11 @@ export class CreatorStudioService {
   async update(userId: string, id: string, body: any) {
     const entity = await this.owned(userId,id);
     const updates: any = {};
-    for (const key of ['name','description','visibility','avatarUrl','coverUrl','categories']) if (body[key] !== undefined) updates[key] = body[key];
+    for (const key of ['name','description','bio','visibility','avatarUrl','coverUrl','categories','targetCountries']) if (body[key] !== undefined) updates[key] = body[key];
     if (typeof updates.name === 'string') { updates.name=updates.name.trim().slice(0,80); if(updates.name.length<2) throw new BadRequestException('Name is too short'); }
-    if (typeof updates.description === 'string') updates.description=updates.description.trim().slice(0,2000);
+    if (typeof updates.description === 'string') { updates.description=updates.description.trim(); if(updates.description.length>750) throw new BadRequestException('Description must be 750 characters or fewer'); }
+    if (typeof updates.bio === 'string') { updates.bio=updates.bio.trim(); if(updates.bio.length>100) throw new BadRequestException('Bio must be 100 characters or fewer'); }
+    if (updates.targetCountries !== undefined && !Array.isArray(updates.targetCountries)) throw new BadRequestException('Invalid target countries');
     if (updates.visibility && !['public','private','hidden'].includes(updates.visibility)) throw new BadRequestException('Invalid visibility');
     return this.entities.findByIdAndUpdate(entity._id, {$set:updates},{new:true,runValidators:true}).exec();
   }
@@ -120,6 +130,27 @@ export class CreatorStudioService {
     for(const key of ['emailNotifications','inAppNotifications','memberRequests','newMembers','comments','reactions','contentPerformance','allowMemberPosts','requireApprovalForMemberPosts']) if(updates[key]!==undefined && typeof updates[key]!=='boolean') throw new BadRequestException('Invalid setting: '+key);
     for(const key of ['defaultPageVisibility','defaultGroupVisibility','defaultChannelVisibility']) if(updates[key]!==undefined && !['public','private','hidden'].includes(updates[key])) throw new BadRequestException('Invalid visibility setting');
     return this.settings.findOneAndUpdate({userId:new Types.ObjectId(userId)},{$set:updates,$setOnInsert:{userId:new Types.ObjectId(userId)}},{upsert:true,new:true,runValidators:true,setDefaultsOnInsert:true}).lean().exec();
+  }
+
+
+  async respondToAuthorInvite(userId:string,id:string,decision:string) {
+    if(!Types.ObjectId.isValid(id)||!['accept','decline'].includes(decision)) throw new BadRequestException('Invalid invitation response');
+    const entity=await this.entities.findOne({_id:new Types.ObjectId(id),'authorInvites.userId':new Types.ObjectId(userId)}).exec();
+    if(!entity) throw new NotFoundException('Author invitation not found');
+    const invite:any=entity.authorInvites.find((item:any)=>String(item.userId)===userId);
+    if(!invite||invite.status!=='pending') throw new BadRequestException('This invitation is no longer pending');
+    invite.status=decision==='accept'?'active':'declined';
+    if(decision==='accept') {
+      const member=entity.members.find(m=>String(m.userId)===userId);
+      if(member){member.role='author';member.status='active';}
+      else entity.members.push({userId:new Types.ObjectId(userId),role:'author',status:'active',joinedAt:new Date()} as any);
+    }
+    await entity.save();
+    await this.creatorNotifications.create({recipientId:entity.ownerId,creatorEntityId:entity._id,type:'system',title:decision==='accept'?'Author invitation accepted':'Author invitation declined',message:'An invited author '+(decision==='accept'?'accepted':'declined')+' for '+entity.name+'.',targetUrl:'/creator'});
+    return {success:true,status:invite.status,entityId:String(entity._id)};
+  }
+  async myAuthorInvites(userId:string) {
+    return this.entities.find({'authorInvites.userId':new Types.ObjectId(userId),'authorInvites.status':'pending'}).select('type name slug avatarUrl coverUrl ownerId authorInvites').lean().exec();
   }
 
   async setMemberStatus(userId: string,id:string,memberId:string,status:string) {
