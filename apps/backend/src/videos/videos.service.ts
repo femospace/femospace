@@ -305,7 +305,7 @@ export class VideosService {
                 content: video.description || video.title,
                 visibility: video.visibility,
                 type: video.type === 'reel' ? 'reel' : 'video',
-                media: [{ url: data.url, type: video.type === 'reel' ? 'reel' : 'video', ...(video.thumbnailUrl ? { thumbnailUrl: video.thumbnailUrl } : {}) }],
+                media: [{ url: data.url, type: video.type === 'reel' ? 'reel' : 'video', metadata: { videoId: String(video._id) }, ...(video.thumbnailUrl ? { thumbnailUrl: video.thumbnailUrl } : {}) }],
             });
         }
         stream.savedVideoId = video._id as any;
