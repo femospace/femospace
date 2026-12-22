@@ -330,7 +330,7 @@ export class PostsService {
         let posts = await query.skip(useCountryBoost ? 0 : pageOffset).limit(candidateLimit)
             .populate({ path: 'ownerId', select: 'profile username roles isVip vipExpiresAt isCreatorCertified', model: 'User' }).exec();
         if (useCountryBoost && posts.length) {
-            const country = String(user.profile.country).trim().toUpperCase();
+            const country = String(user?.profile?.country || '').trim().toUpperCase();
             // Creator posts store their entity id in creatorEntity.id; ownerId is
             // intentionally polymorphic and must not be treated as a User ref.
             const entityIdFor = (post:any) => String(post.creatorEntity?.id || post.ownerId?._id || post.ownerId || '');
