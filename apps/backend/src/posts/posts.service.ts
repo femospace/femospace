@@ -99,6 +99,24 @@ export class PostsService {
         return isRestricted ? 'restricted' : 'safe';
     }
 
+    async findByOwner(ownerType: string, ownerId: string, requesterId: string): Promise<PostDocument[]> {
+        if (!Types.ObjectId.isValid(ownerId)) throw new NotFoundException('Publishing destination not found');
+        const filter: any = { ownerId: new Types.ObjectId(ownerId), ownerType, status: 'published' };
+        if (['page','group','channel'].includes(ownerType)) {
+            const entity = await this.creatorEntityModel.findById(ownerId).select('visibility status ownerId members').lean().exec();
+            if (!entity || entity.status !== 'active') throw new NotFoundException('Publishing destination not found');
+            const member = (entity.members || []).some((item: any) => String(item.userId) === requesterId && item.status === 'active');
+            const manager = String(entity.ownerId) === requesterId || (entity.members || []).some((item: any) => String(item.userId) === requesterId && item.status === 'active' && ['owner','admin'].includes(item.role));
+            if (entity.visibility !== 'public' && !member && !manager) throw new NotFoundException('Publishing destination not found');
+            if (!member && !manager) filter.visibility = 'public';
+        } else if (ownerType === 'user') {
+            if (ownerId !== requesterId) filter.visibility = 'public';
+        } else {
+            throw new ForbiddenException('Unsupported publishing destination');
+        }
+        return this.postModel.find(filter).sort({ createdAt: -1 }).limit(50).exec();
+    }
+
     async findAll(query: any = {}): Promise<PostDocument[]> {
         return this.postModel
             .find(query)
@@ -125,10 +143,13 @@ export class PostsService {
 
     async delete(userId: string, id: string): Promise<any> {
         const post = await this.findById(id);
-        // Ownership check
-        if (post.ownerId.toString() !== userId) {
-            throw new ForbiddenException('Not authorized to delete this post');
+        // User posts belong to the author; Page/Group/Channel posts belong to the entity and require manager rights.
+        let canDelete = post.ownerType === 'user' && post.ownerId.toString() === userId;
+        if (['page','group','channel'].includes(post.ownerType)) {
+            const entity = await this.creatorEntityModel.findById(post.ownerId).select('ownerId members').lean().exec();
+            canDelete = Boolean(entity && (String(entity.ownerId) === userId || entity.members.some((m:any) => String(m.userId) === userId && m.status === 'active' && ['owner','admin'].includes(m.role))));
         }
+        if (!canDelete) throw new ForbiddenException('Not authorized to delete this post');
         return this.postModel.findByIdAndDelete(id).exec();
     }
 
