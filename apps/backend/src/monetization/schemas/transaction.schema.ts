@@ -20,7 +20,7 @@ export class Transaction {
     @Prop({ default: 0 })
     netAmount: number; // Final creator earning or net value
 
-    @Prop({ required: true, enum: ['coin_purchase', 'gift_send', 'subscription_payment', 'ad_revenue', 'creator_fund', 'withdrawal', 'refund'] })
+    @Prop({ required: true, enum: ['coin_purchase', 'gift_send', 'subscription_payment', 'ad_revenue', 'creator_fund', 'withdrawal', 'refund', 'ai-credit'] })
     type: string;
 
     @Prop({ default: 'USD' })
