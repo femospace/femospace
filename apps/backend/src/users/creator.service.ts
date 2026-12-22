@@ -49,6 +49,7 @@ export class CreatorService {
         // Create new application
         const application = new this.creatorApplicationModel({
             userId: new Types.ObjectId(userId),
+            accountId,
             fullName: applyCreatorDto.fullName,
             reason: applyCreatorDto.reason,
             portfolioLinks: applyCreatorDto.portfolioLinks,
