@@ -9,6 +9,7 @@ import { UsersModule } from '../users/users.module';
 import { FollowsModule } from '../follows/follows.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { CreatorEntity, CreatorEntitySchema } from '../creator-studio/schemas/creator-entity.schema';
+import { CreatorStudioNotification, CreatorStudioNotificationSchema, CreatorStudioSettings, CreatorStudioSettingsSchema } from '../creator-studio/schemas/creator-studio-preferences.schema';
 
 @Module({
     imports: [
@@ -17,6 +18,8 @@ import { CreatorEntity, CreatorEntitySchema } from '../creator-studio/schemas/cr
             { name: Comment.name, schema: CommentSchema },
             { name: Reaction.name, schema: ReactionSchema },
             { name: CreatorEntity.name, schema: CreatorEntitySchema },
+            { name: CreatorStudioNotification.name, schema: CreatorStudioNotificationSchema },
+            { name: CreatorStudioSettings.name, schema: CreatorStudioSettingsSchema },
         ]),
         UsersModule,
         FollowsModule,
