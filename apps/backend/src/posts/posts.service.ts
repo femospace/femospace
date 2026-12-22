@@ -86,7 +86,7 @@ export class PostsService {
             const contentType = savedPost.type === 'reel' ? 'reel' : savedPost.type === 'video' ? 'video' : 'post';
             const recipients = createPostDto.ownerType === 'user'
                 ? followers.map((row: any) => String(row.followerId?._id || row.followerId))
-                : notificationRecipients;
+                : []; // Page, Group and Channel alerts are handled by the isolated Creator Studio inbox.
             if (recipients.length) await this.notificationsService.createMany([...new Set(recipients)].map((recipientId: string) => ({
                 userId: recipientId, type: 'new_content', category: createPostDto.ownerType === 'user' ? 'content' : 'community',
                 title: `New ${contentType}`, message: `${senderName} shared a new ${contentType}.`,
