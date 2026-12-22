@@ -10,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { createHmac } from 'crypto';
 import { PostsService } from '../posts/posts.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { CreatorEntity, CreatorEntityDocument } from '../creator-studio/schemas/creator-entity.schema';
 
 @Injectable()
 export class VideosService {
@@ -18,6 +19,7 @@ export class VideosService {
         @InjectModel(LiveStream.name) private liveStreamModel: Model<LiveStreamDocument>,
         @InjectModel(StudioScene.name) private studioSceneModel: Model<StudioSceneDocument>,
         @InjectModel(StudioSession.name) private studioSessionModel: Model<StudioSessionDocument>,
+        @InjectModel(CreatorEntity.name) private creatorEntityModel: Model<CreatorEntityDocument>,
         private usersService: UsersService,
         private postsService: PostsService,
         private notificationsService: NotificationsService,
@@ -146,17 +148,29 @@ export class VideosService {
     async create(creatorId: string, data: CreateVideoDto) {
         const user = await this.usersService.findById(creatorId);
         if (!user) throw new NotFoundException('User not found');
+        const ownerType = data.ownerType || 'user';
+        let ownerId = creatorId;
+        if (ownerType === 'user') {
+            if (data.ownerId && String(data.ownerId) !== creatorId) throw new ForbiddenException('Cannot publish a video as another user');
+        } else {
+            if (!['page','group','channel'].includes(ownerType) || !data.ownerId || !Types.ObjectId.isValid(data.ownerId)) throw new BadRequestException('A valid Page, Group or Channel is required');
+            const entity = await this.creatorEntityModel.findById(data.ownerId).exec();
+            if (!entity || entity.status !== 'active' || entity.type !== ownerType) throw new NotFoundException('Publishing destination not found');
+            const permitted = String(entity.ownerId) === creatorId || entity.members.some(member => String(member.userId) === creatorId && member.status === 'active' && ['owner','admin'].includes(member.role));
+            if (!permitted) throw new ForbiddenException('You do not have permission to publish to this destination');
+            ownerId = String(entity._id);
+        }
         const safetyLevel = this.analyzeContent(data);
         if (user.isUnder18 && safetyLevel === 'restricted') throw new ForbiddenException('This content is not allowed for your age');
         const newVideo = new this.videoModel({
-            ...data, url: data.url, creatorId,
+            ...data, url: data.url, creatorId, ownerType, ownerId: new Types.ObjectId(ownerId),
             metrics: { likes: 0, views: 0, shares: 0, comments: 0 },
             likes: [], savedBy: [], contentSafetyLevel: safetyLevel,
         });
         const savedVideo = await newVideo.save();
         try {
             const post = await this.postsService.create(creatorId, {
-                ownerType: 'user', ownerId: creatorId,
+                ownerType, ownerId,
                 type: data.type === 'reel' ? 'reel' : 'video',
                 content: data.description || data.title,
                 visibility: data.visibility || 'public', status: 'published',
