@@ -39,7 +39,7 @@ export class PostsService {
             const entity = await this.creatorEntityModel.findById(createPostDto.ownerId).exec();
             if (!entity || entity.status !== 'active' || entity.type !== createPostDto.ownerType) throw new NotFoundException('Publishing destination not found');
             const isOwner = String(entity.ownerId) === String(userId);
-            const isAdmin = entity.members.some(member => String(member.userId) === String(userId) && member.status === 'active' && ['owner','admin'].includes(member.role));
+            const isAdmin = entity.members.some(member => String(member.userId) === String(userId) && member.status === 'active' && ['owner','admin','author'].includes(member.role));
             if (!isOwner && !isAdmin) throw new ForbiddenException('You do not have publishing permission for this destination');
             actualOwnerId = entity._id as Types.ObjectId;
             creatorEntitySnapshot = { id:String(entity._id), type:entity.type, name:entity.name, slug:entity.slug, avatarUrl:entity.avatarUrl || '', coverUrl:entity.coverUrl || '' };
