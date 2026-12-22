@@ -9,6 +9,7 @@ import { UsersService } from '../users/users.service';
 import { FollowsService } from '../follows/follows.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreatorEntity, CreatorEntityDocument } from '../creator-studio/schemas/creator-entity.schema';
+import { CreatorStudioNotification, CreatorStudioNotificationDocument, CreatorStudioSettings, CreatorStudioSettingsDocument } from '../creator-studio/schemas/creator-studio-preferences.schema';
 
 @Injectable()
 export class PostsService {
@@ -17,6 +18,8 @@ export class PostsService {
         @InjectModel(Comment.name) private commentModel: Model<CommentDocument>,
         @InjectModel(Reaction.name) private reactionModel: Model<ReactionDocument>,
         @InjectModel(CreatorEntity.name) private creatorEntityModel: Model<CreatorEntityDocument>,
+        @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>,
+        @InjectModel(CreatorStudioSettings.name) private creatorSettings: Model<CreatorStudioSettingsDocument>,
         private usersService: UsersService,
         private followsService: FollowsService,
         private notificationsService: NotificationsService,
@@ -68,6 +71,15 @@ export class PostsService {
         });
 
         const savedPost = await createdPost.save();
+        if (creatorEntitySnapshot) {
+            const preferences:any = await this.creatorSettings.findOne({userId:new Types.ObjectId(userId)}).lean().exec();
+            if (preferences?.inAppNotifications !== false && preferences?.contentPerformance !== false) {
+                const entity = await this.creatorEntityModel.findById(creatorEntitySnapshot.id).select('ownerId').lean().exec();
+                if (entity && String(entity.ownerId) !== String(userId)) {
+                    await this.creatorNotifications.create({recipientId:entity.ownerId,creatorEntityId:new Types.ObjectId(creatorEntitySnapshot.id),type:'new_post',title:'New content published',message:'New content was published to '+creatorEntitySnapshot.name+'.',targetUrl:'/creator'});
+                }
+            }
+        }
         if ((!savedPost.status || savedPost.status === 'published') && (savedPost.visibility === 'public' || !savedPost.visibility)) {
             const followers = createPostDto.ownerType === 'user' ? await this.followsService.getFollowers(userId, 1000, 0) : [];
             const senderName = [user.profile?.firstName, user.profile?.lastName].filter(Boolean).join(' ') || user.username || 'Someone';
