@@ -8,6 +8,9 @@ export class CreatorApplication {
     @Prop({ required: true, type: Types.ObjectId, ref: 'User', index: true })
     userId: Types.ObjectId;
 
+    @Prop({ type: String, default: 'profile', index: true })
+    accountId: string;
+
     @Prop({ required: true })
     fullName: string;
 
