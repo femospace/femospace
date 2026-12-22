@@ -78,9 +78,7 @@ export class VipService {
         const { durationMonths, paymentMethod, transactionId, proofUrl } = buyVipDto;
         const accountIds = await this.validateAccountIds(userId, buyVipDto.accountIds || ['profile']);
         if (durationMonths !== 1) throw new BadRequestException('VIP subscriptions are monthly only.');
-        const accountIds = await this.validateAccountIds(userId, requestedAccountIds);
         const { amount, isIntroOffer } = await this.reservePrice(userId);
-        const totalAmount = amount * accountIds.length;
         const purchase = new this.vipPurchaseModel({
             userId: new Types.ObjectId(userId), amount: amount * accountIds.length, accountIds, paymentMethod,
             transactionId: transactionId || undefined, proofUrl: proofUrl || undefined,
@@ -100,7 +98,9 @@ export class VipService {
         if (durationMonths !== 1) throw new BadRequestException('VIP subscriptions are monthly only.');
         const user = await this.userModel.findById(userId);
         if (!user) throw new NotFoundException('User not found');
+        const accountIds = await this.validateAccountIds(userId, requestedAccountIds);
         const { amount, isIntroOffer } = await this.reservePrice(userId);
+        const totalAmount = amount * accountIds.length;
         const secret = this.config.get<string>('STRIPE_SECRET_KEY');
         if (!secret) throw new BadRequestException('Stripe is not configured');
         const stripe = new Stripe(secret, { apiVersion: '2025-02-24-preview' as any });
