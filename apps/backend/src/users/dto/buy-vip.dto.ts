@@ -1,6 +1,10 @@
-import { IsNotEmpty, IsNumber, IsEnum, IsString, IsOptional, Min, Max } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsEnum, IsString, IsOptional, Min, Max, IsArray } from 'class-validator';
 
 export class BuyVipDto {
+    @IsOptional()
+    @IsArray()
+    @IsString({ each: true })
+    accountIds?: string[];
     @IsNotEmpty()
     @IsEnum(['card', 'paypal', 'crypto', 'wallet', 'stripe', 'binance', 'skrill', 'bank-transfer', 'payoneer', 'google'])
     paymentMethod: string;
