@@ -33,8 +33,8 @@ export class CreatorStudioService {
     const visibility = ['public','private','hidden'].includes(body.visibility) ? body.visibility : (configuredVisibility || (type === 'group' ? 'private' : 'public'));
     const description=String(body.description||'').trim();
     const bio=String(body.bio||'').trim();
-    if(description.split(/\\s+/).filter(Boolean).length>750) throw new BadRequestException('Description must be 750 words or fewer');
-    if(bio.split(/\\s+/).filter(Boolean).length>100) throw new BadRequestException('Bio must be 100 words or fewer');
+    if(description.split(/\s+/).filter(Boolean).length>750) throw new BadRequestException('Description must be 750 words or fewer');
+    if(bio.split(/\s+/).filter(Boolean).length>100) throw new BadRequestException('Bio must be 100 words or fewer');
     const targetCountries=Array.isArray(body.targetCountries)?[...new Set(body.targetCountries.map((v:any)=>String(v).trim().toUpperCase()).filter(Boolean))].slice(0,30):[];
     const authorIds=Array.isArray(body.authorIds)?[...new Set(body.authorIds.map((v:any)=>String(v)).filter((v:string)=>Types.ObjectId.isValid(v)&&v!==userId))].slice(0,5):[];
     const entity = await this.entities.create({
@@ -74,8 +74,8 @@ export class CreatorStudioService {
     const updates: any = {};
     for (const key of ['name','description','bio','visibility','avatarUrl','coverUrl','categories','targetCountries']) if (body[key] !== undefined) updates[key] = body[key];
     if (typeof updates.name === 'string') { updates.name=updates.name.trim().slice(0,80); if(updates.name.length<2) throw new BadRequestException('Name is too short'); }
-    if (typeof updates.description === 'string') { updates.description=updates.description.trim(); if(updates.description.split(/\\s+/).filter(Boolean).length>750) throw new BadRequestException('Description must be 750 words or fewer'); }
-    if (typeof updates.bio === 'string') { updates.bio=updates.bio.trim(); if(updates.bio.split(/\\s+/).filter(Boolean).length>100) throw new BadRequestException('Bio must be 100 words or fewer'); }
+    if (typeof updates.description === 'string') { updates.description=updates.description.trim(); if(updates.description.split(/\s+/).filter(Boolean).length>750) throw new BadRequestException('Description must be 750 words or fewer'); }
+    if (typeof updates.bio === 'string') { updates.bio=updates.bio.trim(); if(updates.bio.split(/\s+/).filter(Boolean).length>100) throw new BadRequestException('Bio must be 100 words or fewer'); }
     if (updates.targetCountries !== undefined && !Array.isArray(updates.targetCountries)) throw new BadRequestException('Invalid target countries');
     if (updates.visibility && !['public','private','hidden'].includes(updates.visibility)) throw new BadRequestException('Invalid visibility');
     return this.entities.findByIdAndUpdate(entity._id, {$set:updates},{new:true,runValidators:true}).exec();
