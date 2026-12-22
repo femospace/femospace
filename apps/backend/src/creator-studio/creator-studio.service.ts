@@ -67,16 +67,44 @@ export class CreatorStudioService {
     if (!entity || entity.status !== 'active') throw new NotFoundException('Creator space not found');
     const member = (entity.members || []).some((m:any)=>String(m.userId)===userId && m.status==='active');
     if (entity.visibility !== 'public' && String(entity.ownerId)!==userId && !member) throw new NotFoundException('Creator space not found');
-    return entity;
+    const activeMembers = (entity.members || []).filter((m:any)=>m.status==='active');
+    const followersCount = entity.type === 'channel'
+      ? activeMembers.filter((m:any)=>m.role==='subscriber').length
+      : activeMembers.filter((m:any)=>m.role!=='owner' && m.role!=='admin').length;
+    return { ...entity, stats: { followersCount, followingCount: followersCount, membersCount: activeMembers.length, subscribersCount: activeMembers.filter((m:any)=>m.role==='subscriber').length } };
   }
   async update(userId: string, id: string, body: any) {
     const entity = await this.owned(userId,id);
     const updates: any = {};
-    for (const key of ['name','description','bio','visibility','avatarUrl','coverUrl','categories','targetCountries']) if (body[key] !== undefined) updates[key] = body[key];
-    if (typeof updates.name === 'string') { updates.name=updates.name.trim().slice(0,80); if(updates.name.length<2) throw new BadRequestException('Name is too short'); }
+    for (const key of ['name','description','bio','visibility','avatarUrl','coverUrl','categories','targetCountries','location','socialLinks']) if (body[key] !== undefined) updates[key] = body[key];
+    if (typeof updates.name === 'string') {
+      updates.name=updates.name.trim().slice(0,80);
+      if(updates.name.length<2) throw new BadRequestException('Name is too short');
+      // Only the primary owner may rename a space, once every 120 days.
+      if (String(entity.ownerId) !== userId) throw new ForbiddenException('Only the primary admin can change this name');
+      const lastChanged = entity.nameChangedAt ? new Date(entity.nameChangedAt).getTime() : 0;
+      const remaining = lastChanged + 120 * 24 * 60 * 60 * 1000 - Date.now();
+      if (remaining > 0) throw new BadRequestException('The name can be changed again after the 120-day waiting period');
+      updates.nameChangedAt = new Date();
+    }
     if (typeof updates.description === 'string') { updates.description=updates.description.trim(); if(updates.description.split(/\s+/).filter(Boolean).length>750) throw new BadRequestException('Description must be 750 words or fewer'); }
     if (typeof updates.bio === 'string') { updates.bio=updates.bio.trim(); if(updates.bio.split(/\s+/).filter(Boolean).length>100) throw new BadRequestException('Bio must be 100 words or fewer'); }
     if (updates.targetCountries !== undefined && !Array.isArray(updates.targetCountries)) throw new BadRequestException('Invalid target countries');
+    if (updates.location !== undefined) updates.location = String(updates.location || '').trim().slice(0,160);
+    if (updates.socialLinks !== undefined) {
+      if (!updates.socialLinks || typeof updates.socialLinks !== 'object' || Array.isArray(updates.socialLinks)) throw new BadRequestException('Invalid social links');
+      const clean: Record<string,string> = {};
+      for (const key of ['website','facebook','youtube','instagram','tiktok','x']) {
+        const value = String(updates.socialLinks[key] || '').trim();
+        if (value) {
+          let parsed: URL;
+          try { parsed = new URL(value); } catch { throw new BadRequestException('Social links must be valid URLs'); }
+          if (!['http:','https:'].includes(parsed.protocol)) throw new BadRequestException('Social links must use HTTPS or HTTP');
+          clean[key] = parsed.toString();
+        }
+      }
+      updates.socialLinks = clean;
+    }
     if (updates.visibility && !['public','private','hidden'].includes(updates.visibility)) throw new BadRequestException('Invalid visibility');
     return this.entities.findByIdAndUpdate(entity._id, {$set:updates},{new:true,runValidators:true}).exec();
   }
