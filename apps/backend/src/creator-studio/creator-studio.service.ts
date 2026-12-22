@@ -2,11 +2,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CreatorEntity, CreatorEntityDocument } from './schemas/creator-entity.schema';
-import { NotificationsService } from '../notifications/notifications.service';
+import { CreatorStudioNotification, CreatorStudioNotificationDocument, CreatorStudioSettings, CreatorStudioSettingsDocument } from './schemas/creator-studio-preferences.schema';
 
 @Injectable()
 export class CreatorStudioService {
-  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, private notifications: NotificationsService) {}
+  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>, @InjectModel(CreatorStudioSettings.name) private settings: Model<CreatorStudioSettingsDocument>) {}
 
   private normalizeType(type: string) {
     if (!['page', 'group', 'channel'].includes(type)) throw new BadRequestException('Unsupported creator entity type');
@@ -80,7 +80,7 @@ export class CreatorStudioService {
     if(existing && existing.status==='active') return {success:true, joined:true};
     if(existing) { existing.status = entity.type==='group' && entity.visibility==='private' ? 'pending' : 'active'; await entity.save(); }
     else entity.members.push({userId:new Types.ObjectId(userId),role:entity.type==='channel'?'subscriber':'member',status:entity.type==='group'&&entity.visibility==='private'?'pending':'active',joinedAt:new Date()} as any), await entity.save();
-    if(String(entity.ownerId)!==userId) await this.notifications.createNotification({userId:String(entity.ownerId),type:entity.type==='channel'?'channel_subscribe':'community_join',category:'community',title:entity.type==='channel'?'New subscriber':'New member request',message:'Someone joined or requested to join '+entity.name+'.',senderId:userId,entityType:entity.type,entityId:String(entity._id),priority:'low'});
+    if(String(entity.ownerId)!==userId) await this.creatorNotifications.create({recipientId:entity.ownerId,creatorEntityId:entity._id,type:entity.members.some(m=>String(m.userId)===userId&&m.status==='pending')?'member_request':entity.type==='channel'?'subscriber_joined':'member_joined',title:entity.members.some(m=>String(m.userId)===userId&&m.status==='pending')?'New member request':entity.type==='channel'?'New subscriber':'New member',message:'A user joined or requested to join '+entity.name+'.',targetUrl:'/creator'});
     return {success:true,joined:true,pending:entity.members.some(m=>String(m.userId)===userId&&m.status==='pending')};
   }
   async leave(userId: string, id: string) {
@@ -94,6 +94,32 @@ export class CreatorStudioService {
     const entity = await this.owned(userId,id);
     return entity.members;
   }
+  async creatorNotificationList(userId: string) {
+    return this.creatorNotifications.find({recipientId:new Types.ObjectId(userId)}).sort({createdAt:-1}).limit(50).lean().exec();
+  }
+  async creatorUnreadCount(userId: string) {
+    const count=await this.creatorNotifications.countDocuments({recipientId:new Types.ObjectId(userId),read:false});
+    return {count};
+  }
+  async markCreatorNotificationRead(userId: string,id: string) {
+    if(!Types.ObjectId.isValid(id)) throw new NotFoundException('Notification not found');
+    const result=await this.creatorNotifications.updateOne({_id:new Types.ObjectId(id),recipientId:new Types.ObjectId(userId)},{$set:{read:true}});
+    if(!result.matchedCount) throw new NotFoundException('Notification not found');
+    return {success:true};
+  }
+  async getCreatorSettings(userId: string) {
+    const defaults={userId:new Types.ObjectId(userId)};
+    return this.settings.findOneAndUpdate(defaults,{$setOnInsert:defaults},{upsert:true,new:true,setDefaultsOnInsert:true}).lean().exec();
+  }
+  async updateCreatorSettings(userId: string,body: any) {
+    const allowed=['emailNotifications','inAppNotifications','memberRequests','newMembers','comments','reactions','contentPerformance','defaultPageVisibility','defaultGroupVisibility','defaultChannelVisibility','allowMemberPosts','requireApprovalForMemberPosts'];
+    const updates:any={};
+    for(const key of allowed) if(body?.[key]!==undefined) updates[key]=body[key];
+    for(const key of ['emailNotifications','inAppNotifications','memberRequests','newMembers','comments','reactions','contentPerformance','allowMemberPosts','requireApprovalForMemberPosts']) if(updates[key]!==undefined && typeof updates[key]!=='boolean') throw new BadRequestException('Invalid setting: '+key);
+    for(const key of ['defaultPageVisibility','defaultGroupVisibility','defaultChannelVisibility']) if(updates[key]!==undefined && !['public','private','hidden'].includes(updates[key])) throw new BadRequestException('Invalid visibility setting');
+    return this.settings.findOneAndUpdate({userId:new Types.ObjectId(userId)},{$set:updates,$setOnInsert:{userId:new Types.ObjectId(userId)}},{upsert:true,new:true,runValidators:true,setDefaultsOnInsert:true}).lean().exec();
+  }
+
   async setMemberStatus(userId: string,id:string,memberId:string,status:string) {
     const entity=await this.owned(userId,id);
     if(!Types.ObjectId.isValid(memberId)||!['active','pending','banned'].includes(status)) throw new BadRequestException('Invalid member update');
