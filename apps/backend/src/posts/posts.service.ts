@@ -9,12 +9,14 @@ import { UsersService } from '../users/users.service';
 import { FollowsService } from '../follows/follows.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreatorEntity, CreatorEntityDocument } from '../creator-studio/schemas/creator-entity.schema';
+import { Video, VideoDocument } from '../videos/schemas/video.schema';
 import { CreatorStudioNotification, CreatorStudioNotificationDocument, CreatorStudioSettings, CreatorStudioSettingsDocument } from '../creator-studio/schemas/creator-studio-preferences.schema';
 
 @Injectable()
 export class PostsService {
     constructor(
         @InjectModel(Post.name) private postModel: Model<PostDocument>,
+        @InjectModel(Video.name) private videoModel: Model<VideoDocument>,
         @InjectModel(Comment.name) private commentModel: Model<CommentDocument>,
         @InjectModel(Reaction.name) private reactionModel: Model<ReactionDocument>,
         @InjectModel(CreatorEntity.name) private creatorEntityModel: Model<CreatorEntityDocument>,
@@ -191,6 +193,7 @@ export class PostsService {
                 // Remove reaction if same type (toggle)
                 await existing.deleteOne();
                 await this.updatePostStats(postId, 'likes', -1);
+                await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $pull: { likes: userId }, $inc: { 'metrics.likes': -1 } });
                 return { removed: true };
             } else {
                 // Update reaction type
@@ -203,6 +206,7 @@ export class PostsService {
             const reaction = new this.reactionModel({ postId, userId, type });
             await reaction.save();
             await this.updatePostStats(postId, 'likes', 1);
+            await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $addToSet: { likes: userId }, $inc: { 'metrics.likes': 1 } });
             if (targetPost && String(targetPost.ownerId) !== userId) {
                 const actor = await this.usersService.findById(userId);
                 const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
@@ -240,6 +244,7 @@ export class PostsService {
         });
         const savedComment = await comment.save();
         await this.updatePostStats(postId, 'comments', 1);
+        await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $inc: { 'metrics.comments': 1 } });
         const creatorOwned = Boolean(targetPost && ['page','group','channel'].includes(targetPost.ownerType));
         const recipientId = parentComment ? String(parentComment.userId) : targetPost && !creatorOwned ? String(targetPost.ownerId) : '';
         if (creatorOwned && !parentComment) {
@@ -267,9 +272,11 @@ export class PostsService {
         const alreadySaved = (post.savedBy || []).some(id => id.toString() === userId);
         if (alreadySaved) {
             await this.postModel.updateOne({ _id: post._id }, { $pull: { savedBy: userObjectId }, $inc: { 'stats.saves': -1 } });
+            await this.videoModel.updateOne({ postId: post._id }, { $pull: { savedBy: userId }, $inc: { 'metrics.saves': -1 } });
             return { success: true, saved: false };
         }
         await this.postModel.updateOne({ _id: post._id, savedBy: { $ne: userObjectId } }, { $addToSet: { savedBy: userObjectId }, $inc: { 'stats.saves': 1 } });
+        await this.videoModel.updateOne({ postId: post._id }, { $addToSet: { savedBy: userId }, $inc: { 'metrics.saves': 1 } });
         return { success: true, saved: true };
     }
 
@@ -302,6 +309,7 @@ export class PostsService {
 
     async sharePost(postId: string) {
         const result = await this.postModel.findByIdAndUpdate(postId, { $inc: { 'stats.shares': 1 } }, { new: true }).select('_id stats').exec();
+        await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $inc: { 'metrics.shares': 1 } });
         if (!result) throw new NotFoundException('Post not found');
         return { success: true, shares: result.stats?.shares || 0 };
     }
@@ -457,9 +465,17 @@ export class PostsService {
         return posts;
     }
 
+    async recordView(postId: string) {
+        if (!Types.ObjectId.isValid(postId)) throw new NotFoundException('Post not found');
+        const post = await this.postModel.findByIdAndUpdate(postId, { $inc: { 'stats.views': 1 } }, { new: true }).select('_id stats').lean().exec();
+        if (!post) throw new NotFoundException('Post not found');
+        await this.videoModel.updateOne({ postId: post._id }, { $inc: { 'metrics.views': 1 } });
+        return { success: true, views: post.stats?.views || 0 };
+    }
+
     private async updatePostStats(postId: string, field: string, increment: number) {
-        await this.postModel.findByIdAndUpdate(postId, {
-            $inc: { [`stats.${field}`]: increment }
-        });
+        await this.postModel.findByIdAndUpdate(postId, { $inc: { [`stats.${field}`]: increment } });
+        const videoField = field === 'likes' || field === 'comments' || field === 'shares' ? field : null;
+        if (videoField) await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $inc: { [`metrics.${videoField}`]: increment } });
     }
 }
