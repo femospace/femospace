@@ -32,6 +32,9 @@ export class CreatorEntity {
   @Prop({ default: '' }) avatarUrl: string;
   @Prop({ default: 'active', enum: ['active', 'restricted', 'deleted'], index: true }) status: string;
   @Prop({ default: 0 }) postCount: number;
+  @Prop({ default: false, index: true }) isVip: boolean;
+  @Prop() vipExpiresAt?: Date;
+  @Prop({ default: false, index: true }) isCreatorCertified: boolean;
 }
 export const CreatorEntitySchema = SchemaFactory.createForClass(CreatorEntity);
 CreatorEntitySchema.index({ type: 1, ownerId: 1, createdAt: -1 });
