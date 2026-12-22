@@ -93,7 +93,7 @@ export class VideosService {
         const isMinor = user?.isUnder18 || false;
         const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
         const safePage = Math.max(Number(page) || 1, 1);
-        const accessibleEntities = await this.creatorEntityModel.find({ status: 'active', $or: [{ ownerId: requesterId }, { members: { $elemMatch: { userId: new Types.ObjectId(requesterId), status: 'active' } } }] }).distinct('_id').exec();
+        const accessibleEntities = requesterIsObjectId ? await this.creatorEntityModel.find({ status: 'active', $or: [{ ownerId: requesterId }, { members: { $elemMatch: { userId: new Types.ObjectId(requesterId), status: 'active' } } }] }).distinct('_id').exec() : [];
         const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }, { ownerId: { $in: accessibleEntities } }], creatorId: { $ne: 'sys-admin' }, url: { $nin: ['', null] } };
         if (type) query.type = type;
         if (creatorId && Types.ObjectId.isValid(creatorId)) query.creatorId = creatorId;
