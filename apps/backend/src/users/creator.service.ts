@@ -38,7 +38,7 @@ export class CreatorService {
         // Check if there's already a pending application
         const existingApplication = await this.creatorApplicationModel.findOne({
             userId: new Types.ObjectId(userId),
-            accountId,
+            ...(accountId === 'profile' ? { $or: [{ accountId: 'profile' }, { accountId: { $exists: false } }] } : { accountId }),
             status: 'pending',
         });
 
@@ -67,7 +67,7 @@ export class CreatorService {
 
     async getMyApplication(userId: string, accountId = 'profile'): Promise<CreatorApplicationDocument | null> {
         return this.creatorApplicationModel
-            .findOne({ userId: new Types.ObjectId(userId), accountId })
+            .findOne({ userId: new Types.ObjectId(userId), ...(accountId === 'profile' ? { $or: [{ accountId: 'profile' }, { accountId: { $exists: false } }] } : { accountId }) })
             .sort({ createdAt: -1 })
             .exec();
     }
