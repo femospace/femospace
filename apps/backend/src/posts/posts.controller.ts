@@ -54,8 +54,8 @@ export class PostsController {
 
     @Get('by/:ownerType/:ownerId')
     @UseGuards(JwtAuthGuard)
-    getByOwner(@Param('ownerType') ownerType: string, @Param('ownerId') ownerId: string) {
-        return this.postsService.findAll({ ownerId, ownerType });
+    getByOwner(@Req() req: any, @Param('ownerType') ownerType: string, @Param('ownerId') ownerId: string) {
+        return this.postsService.findByOwner(ownerType, ownerId, req.user.sub || req.user.userId);
     }
 
     @Get('user/:userId/count')
