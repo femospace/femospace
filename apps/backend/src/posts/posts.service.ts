@@ -493,6 +493,10 @@ export class PostsService {
     private async updatePostStats(postId: string, field: string, increment: number) {
         await this.postModel.findByIdAndUpdate(postId, { $inc: { [`stats.${field}`]: increment } });
         const videoField = field === 'likes' || field === 'comments' || field === 'shares' ? field : null;
-        if (videoField) await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, { $inc: { [`metrics.${videoField}`]: increment } });
+        if (videoField) {
+            const update: any = { $inc: { [`metrics.${videoField}`]: increment } };
+            if (field === 'likes') update[increment > 0 ? '$addToSet' : '$pull'] = { likes: (await this.reactionModel.findOne({ postId: new Types.ObjectId(postId) }).sort({ createdAt: -1 }).select('userId').lean().exec())?.userId };
+            await this.videoModel.updateOne({ postId: new Types.ObjectId(postId) }, update);
+        }
     }
 }
