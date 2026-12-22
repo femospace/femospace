@@ -146,7 +146,7 @@ export class PostsService {
     async delete(userId: string, id: string): Promise<any> {
         const post = await this.findById(id);
         // User posts belong to the author; Page/Group/Channel posts belong to the entity and require manager rights.
-        let canDelete = post.ownerType === 'user' && post.ownerId.toString() === userId;
+        let canDelete = ['user', 'business'].includes(post.ownerType) && post.ownerId.toString() === userId;
         if (['page','group','channel'].includes(post.ownerType)) {
             const entity = await this.creatorEntityModel.findById(post.ownerId).select('ownerId members').lean().exec();
             canDelete = Boolean(entity && (String(entity.ownerId) === userId || entity.members.some((m:any) => String(m.userId) === userId && m.status === 'active' && ['owner','admin'].includes(m.role))));
