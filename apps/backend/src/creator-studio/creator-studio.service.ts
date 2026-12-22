@@ -1,0 +1,104 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { CreatorEntity, CreatorEntityDocument } from './schemas/creator-entity.schema';
+import { NotificationsService } from '../notifications/notifications.service';
+
+@Injectable()
+export class CreatorStudioService {
+  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, private notifications: NotificationsService) {}
+
+  private normalizeType(type: string) {
+    if (!['page', 'group', 'channel'].includes(type)) throw new BadRequestException('Unsupported creator entity type');
+    return type;
+  }
+  private async owned(userId: string, id: string) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
+    const entity = await this.entities.findById(id).exec();
+    if (!entity || entity.status !== 'active') throw new NotFoundException('Creator space not found');
+    const owner = String(entity.ownerId) === userId;
+    const admin = entity.members.some(m => String(m.userId) === userId && ['owner','admin'].includes(m.role) && m.status === 'active');
+    if (!owner && !admin) throw new ForbiddenException('You do not have permission to manage this space');
+    return entity;
+  }
+  async create(userId: string, type: string, body: any) {
+    this.normalizeType(type);
+    const name = String(body?.name || '').trim();
+    if (name.length < 2 || name.length > 80) throw new BadRequestException('Name must be 2–80 characters');
+    const slug = String(body?.slug || name).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    if (slug.length < 3) throw new BadRequestException('Choose a longer unique name');
+    if (await this.entities.exists({ slug })) throw new ConflictException('This page, group or channel address is already taken');
+    const visibility = ['public','private','hidden'].includes(body.visibility) ? body.visibility : (type === 'group' ? 'private' : 'public');
+    const entity = await this.entities.create({
+      type, name, slug, description: String(body.description || '').trim().slice(0,2000),
+      ownerId: new Types.ObjectId(userId), visibility,
+      categories: Array.isArray(body.categories) ? body.categories.slice(0,10).map((v:any)=>String(v).slice(0,40)) : [],
+      avatarUrl: String(body.avatarUrl || ''), coverUrl: String(body.coverUrl || ''),
+      members: [{ userId: new Types.ObjectId(userId), role: 'owner', status: 'active' }],
+    });
+    return entity;
+  }
+  async listMine(userId: string, type?: string) {
+    const filter: any = { status: 'active', $or: [{ ownerId: userId }, { 'members.userId': userId, 'members.status': 'active' }] };
+    if (type) filter.type = this.normalizeType(type);
+    return this.entities.find(filter).sort({ updatedAt: -1 }).lean().exec();
+  }
+  async listPublic(type: string, page = 1, limit = 20, search = '') {
+    this.normalizeType(type);
+    const safePage = Math.max(1, Number(page) || 1), safeLimit = Math.min(50, Math.max(1, Number(limit) || 20));
+    const filter: any = { type, status: 'active', visibility: 'public' };
+    if (search.trim()) filter.$or = [{ name: { $regex: search.trim().slice(0,60), $options: 'i' } }, { description: { $regex: search.trim().slice(0,100), $options: 'i' } }];
+    const [data,total] = await Promise.all([this.entities.find(filter).sort({createdAt:-1}).skip((safePage-1)*safeLimit).limit(safeLimit).lean().exec(),this.entities.countDocuments(filter)]);
+    return { data, meta: { page:safePage, limit:safeLimit, total, hasMore:safePage*safeLimit<total } };
+  }
+  async getOne(userId: string, id: string) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
+    const entity = await this.entities.findById(id).lean().exec();
+    if (!entity || entity.status !== 'active') throw new NotFoundException('Creator space not found');
+    const member = (entity.members || []).some((m:any)=>String(m.userId)===userId && m.status==='active');
+    if (entity.visibility !== 'public' && String(entity.ownerId)!==userId && !member) throw new NotFoundException('Creator space not found');
+    return entity;
+  }
+  async update(userId: string, id: string, body: any) {
+    const entity = await this.owned(userId,id);
+    const updates: any = {};
+    for (const key of ['name','description','visibility','avatarUrl','coverUrl','categories']) if (body[key] !== undefined) updates[key] = body[key];
+    if (typeof updates.name === 'string') { updates.name=updates.name.trim().slice(0,80); if(updates.name.length<2) throw new BadRequestException('Name is too short'); }
+    if (typeof updates.description === 'string') updates.description=updates.description.trim().slice(0,2000);
+    if (updates.visibility && !['public','private','hidden'].includes(updates.visibility)) throw new BadRequestException('Invalid visibility');
+    return this.entities.findByIdAndUpdate(entity._id, {$set:updates},{new:true,runValidators:true}).exec();
+  }
+  async remove(userId: string, id: string) {
+    const entity = await this.owned(userId,id);
+    await this.entities.findByIdAndUpdate(entity._id,{$set:{status:'deleted'}}).exec();
+    return {success:true};
+  }
+  async join(userId: string, id: string) {
+    const entity = await this.entities.findById(id).exec();
+    if(!entity || entity.status!=='active') throw new NotFoundException('Creator space not found');
+    const existing = entity.members.find(m=>String(m.userId)===userId);
+    if(existing && existing.status==='active') return {success:true, joined:true};
+    if(existing) { existing.status = entity.type==='group' && entity.visibility==='private' ? 'pending' : 'active'; await entity.save(); }
+    else entity.members.push({userId:new Types.ObjectId(userId),role:entity.type==='channel'?'subscriber':'member',status:entity.type==='group'&&entity.visibility==='private'?'pending':'active',joinedAt:new Date()} as any), await entity.save();
+    if(String(entity.ownerId)!==userId) await this.notifications.createNotification({userId:String(entity.ownerId),type:entity.type==='channel'?'channel_subscribe':'community_join',category:'community',title:entity.type==='channel'?'New subscriber':'New member request',message:'Someone joined or requested to join '+entity.name+'.',senderId:userId,entityType:entity.type,entityId:String(entity._id),priority:'low'});
+    return {success:true,joined:true,pending:entity.members.some(m=>String(m.userId)===userId&&m.status==='pending')};
+  }
+  async leave(userId: string, id: string) {
+    const entity = await this.entities.findById(id).exec();
+    if(!entity) throw new NotFoundException('Creator space not found');
+    if(String(entity.ownerId)===userId) throw new ForbiddenException('Transfer ownership before leaving your own space');
+    await this.entities.updateOne({_id:entity._id},{$pull:{members:{userId:new Types.ObjectId(userId)}}}).exec();
+    return {success:true,joined:false};
+  }
+  async members(userId: string, id: string) {
+    const entity = await this.owned(userId,id);
+    return entity.members;
+  }
+  async setMemberStatus(userId: string,id:string,memberId:string,status:string) {
+    const entity=await this.owned(userId,id);
+    if(!Types.ObjectId.isValid(memberId)||!['active','pending','banned'].includes(status)) throw new BadRequestException('Invalid member update');
+    const member=entity.members.find(m=>String(m.userId)===memberId);
+    if(!member||member.role==='owner') throw new NotFoundException('Member not found');
+    member.status=status; await entity.save(); return {success:true};
+  }
+}
