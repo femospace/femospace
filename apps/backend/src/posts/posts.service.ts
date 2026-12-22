@@ -178,7 +178,7 @@ export class PostsService {
     }
     async react(userId: string, postId: string, type: string) {
         // Find existing reaction
-        const targetPost = await this.postModel.findById(postId).select('ownerId type').exec();
+        const targetPost = await this.postModel.findById(postId).select('ownerId ownerType type').exec();
         const existing = await this.reactionModel.findOne({ postId: new Types.ObjectId(postId), userId: new Types.ObjectId(userId) });
 
         if (existing) {
@@ -201,12 +201,16 @@ export class PostsService {
             if (targetPost && String(targetPost.ownerId) !== userId) {
                 const actor = await this.usersService.findById(userId);
                 const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
-                await this.notificationsService.createNotification({
-                    userId: String(targetPost.ownerId), type: 'like', category: 'social', title: 'New like',
-                    message: `${senderName} liked your ${targetPost.type || 'post'}.`, senderId: userId,
-                    senderName, senderUsername: actor?.username, senderAvatarUrl: actor?.profile?.avatarUrl,
-                    entityType: targetPost.type || 'post', entityId: postId, priority: 'medium',
-                });
+                if (['page','group','channel'].includes(targetPost.ownerType)) {
+                    await this.notifyCreatorActivity(String(targetPost.ownerId),'new_reaction','New reaction',senderName+' reacted to your '+(targetPost.type||'post')+'.');
+                } else {
+                    await this.notificationsService.createNotification({
+                        userId: String(targetPost.ownerId), type: 'like', category: 'social', title: 'New like',
+                        message: `${senderName} liked your ${targetPost.type || 'post'}.`, senderId: userId,
+                        senderName, senderUsername: actor?.username, senderAvatarUrl: actor?.profile?.avatarUrl,
+                        entityType: targetPost.type || 'post', entityId: postId, priority: 'medium',
+                    });
+                }
             }
             return { added: true, type };
         }
@@ -231,8 +235,13 @@ export class PostsService {
         });
         const savedComment = await comment.save();
         await this.updatePostStats(postId, 'comments', 1);
-        const recipientId = parentComment ? String(parentComment.userId) : targetPost ? String(targetPost.ownerId) : '';
-        if (recipientId && recipientId !== userId) {
+        const creatorOwned = Boolean(targetPost && ['page','group','channel'].includes(targetPost.ownerType));
+        const recipientId = parentComment ? String(parentComment.userId) : targetPost && !creatorOwned ? String(targetPost.ownerId) : '';
+        if (creatorOwned && !parentComment) {
+            const actor = await this.usersService.findById(userId);
+            const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
+            await this.notifyCreatorActivity(String(targetPost!.ownerId),'new_comment','New comment',senderName+' commented on your '+(targetPost!.type||'post')+'.');
+        } else if (recipientId && recipientId !== userId) {
             const actor = await this.usersService.findById(userId);
             const senderName = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.username || 'Someone';
             await this.notificationsService.createNotification({
@@ -396,6 +405,16 @@ export class PostsService {
         return post.save();
     }
 
+
+
+    private async notifyCreatorActivity(entityId:string,type:string,title:string,message:string) {
+        const entity:any=await this.creatorEntityModel.findById(entityId).select('ownerId').lean().exec();
+        if(!entity) return;
+        const prefs:any=await this.creatorSettings.findOne({userId:entity.ownerId}).lean().exec();
+        const enabled=prefs?.inAppNotifications!==false && (type==='new_comment'?prefs?.comments!==false:prefs?.reactions!==false);
+        if(!enabled) return;
+        await this.creatorNotifications.create({recipientId:entity.ownerId,creatorEntityId:entity._id,type,title,message,targetUrl:'/creator'});
+    }
 
     private async attachCreatorEntities(posts: any[]) {
         const creatorPosts = posts.filter(post => ['page','group','channel'].includes(post.ownerType) && !post.creatorEntity);
