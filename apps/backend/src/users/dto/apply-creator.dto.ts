@@ -1,6 +1,7 @@
-import { IsString, IsArray, IsNotEmpty, MinLength, ArrayMinSize } from 'class-validator';
+import { IsString, IsArray, IsNotEmpty, MinLength, ArrayMinSize, IsOptional } from 'class-validator';
 
 export class ApplyCreatorDto {
+    @IsOptional()
     @IsString()
     accountId?: string;
     @IsString()
