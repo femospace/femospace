@@ -8,6 +8,7 @@ import { Reaction, ReactionSchema } from './schemas/reaction.schema';
 import { UsersModule } from '../users/users.module';
 import { FollowsModule } from '../follows/follows.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { CreatorEntity, CreatorEntitySchema } from '../creator-studio/schemas/creator-entity.schema';
 
 @Module({
     imports: [
@@ -15,6 +16,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
             { name: Post.name, schema: PostSchema },
             { name: Comment.name, schema: CommentSchema },
             { name: Reaction.name, schema: ReactionSchema },
+            { name: CreatorEntity.name, schema: CreatorEntitySchema },
         ]),
         UsersModule,
         FollowsModule,
