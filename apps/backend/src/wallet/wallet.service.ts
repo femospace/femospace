@@ -184,12 +184,36 @@ export class WalletService {
     }
 
     private async refreshDailyFreeAICredits(userId: string): Promise<void> {
+        if (!Types.ObjectId.isValid(userId)) throw new BadRequestException('Invalid user ID for daily AI credits');
         const id = new Types.ObjectId(userId);
+        const today = this.utcDayKey();
         await this.getOrCreateWallet(userId);
+
+        // Grant the daily allowance once per UTC day. Also repair legacy wallet
+        // documents where the new allowance fields were never persisted.
         await this.walletModel.updateOne(
-            { userId: id, dailyFreeAICreditsDate: { $ne: this.utcDayKey() } },
-            { $set: { dailyFreeAICredits: this.DAILY_FREE_AI_CREDITS, dailyFreeAICreditsDate: this.utcDayKey() } },
+            {
+                userId: id,
+                $or: [
+                    { dailyFreeAICreditsDate: { $exists: false } },
+                    { dailyFreeAICreditsDate: null },
+                    { dailyFreeAICreditsDate: { $ne: today } },
+                    { dailyFreeAICredits: { $exists: false } },
+                    { dailyFreeAICredits: null },
+                ],
+            },
+            {
+                $set: {
+                    dailyFreeAICredits: this.DAILY_FREE_AI_CREDITS,
+                    dailyFreeAICreditsDate: today,
+                },
+            },
         );
+
+        const wallet = await this.walletModel.findOne({ userId: id }).select('dailyFreeAICredits dailyFreeAICreditsDate').lean();
+        if (!wallet || wallet.dailyFreeAICreditsDate !== today || typeof wallet.dailyFreeAICredits !== 'number') {
+            throw new BadRequestException('Daily free AI credits could not be initialized. Please try again shortly.');
+        }
     }
 
     async deductAICredits(userId: string, amount: number, toolName: string): Promise<'daily-free' | 'wallet'> {
