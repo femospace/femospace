@@ -70,6 +70,9 @@ export class Post {
     @Prop({ required: true, enum: ['user', 'page', 'group', 'channel', 'business'], index: true })
     ownerType: string;
 
+    @Prop({ type: Object, default: null })
+    creatorEntity?: { id: string; type: string; name: string; slug: string; avatarUrl?: string; coverUrl?: string };
+
     @Prop({
         required: true,
         enum: ['text', 'image', 'video', 'reel', 'poll', 'event', 'product', 'story', 'link', 'audio', 'document', 'ai']
