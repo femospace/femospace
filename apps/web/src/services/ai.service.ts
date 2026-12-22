@@ -39,8 +39,8 @@ export const aiService = {
         return res.data;
     },
 
-    sendMessage: async (conversationId: string, content: string, attachments: Array<{ type: string; url: string }> = []) => {
-        const res = await axios.post(`${API_URL}/message`, { conversationId, content, attachments }, { headers: getAuthHeader() });
+    sendMessage: async (conversationId: string, content: string, attachments: Array<{ type: string; url: string }> = [], mode: 'chat' | 'image' = 'chat') => {
+        const res = await axios.post(`${API_URL}/message`, { conversationId, content, attachments, mode }, { headers: getAuthHeader() });
         return res.data; // Returns array [userMsg, aiMsg]
     },
 
