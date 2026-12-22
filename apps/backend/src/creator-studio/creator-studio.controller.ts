@@ -15,6 +15,8 @@ export class CreatorStudioController {
   @Patch('settings') updateCreatorSettings(@Req() req:any,@Body() body:any) { return this.service.updateCreatorSettings(this.userId(req),body); }
 
   @Post(':type') create(@Req() req:any,@Param('type') type:string,@Body() body:any) { return this.service.create(this.userId(req),type,body); }
+  @Get('author-invites') authorInvites(@Req() req:any) { return this.service.myAuthorInvites(this.userId(req)); }
+  @Post('entity/:id/author-invite-response') authorInviteResponse(@Req() req:any,@Param('id') id:string,@Body('decision') decision:string) { return this.service.respondToAuthorInvite(this.userId(req),id,decision); }
   @Get('mine') mine(@Req() req:any,@Query('type') type?:string) { return this.service.listMine(this.userId(req),type); }
   @Get(':type/discover') discover(@Param('type') type:string,@Query('page') page?:string,@Query('limit') limit?:string,@Query('search') search?:string) { return this.service.listPublic(type,Number(page)||1,Number(limit)||20,search||''); }
   @Get('entity/:id') getOne(@Req() req:any,@Param('id') id:string) { return this.service.getOne(this.userId(req),id); }
