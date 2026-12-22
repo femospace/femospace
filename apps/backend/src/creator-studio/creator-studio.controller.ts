@@ -8,6 +8,12 @@ export class CreatorStudioController {
   constructor(private service: CreatorStudioService) {}
   private userId(req:any) { return req.user.sub || req.user.id || req.user.userId; }
 
+  @Get('notifications') creatorNotifications(@Req() req:any) { return this.service.creatorNotificationList(this.userId(req)); }
+  @Get('notifications/unread-count') creatorUnreadCount(@Req() req:any) { return this.service.creatorUnreadCount(this.userId(req)); }
+  @Patch('notifications/:id/read') markCreatorNotificationRead(@Req() req:any,@Param('id') id:string) { return this.service.markCreatorNotificationRead(this.userId(req),id); }
+  @Get('settings') creatorSettings(@Req() req:any) { return this.service.getCreatorSettings(this.userId(req)); }
+  @Patch('settings') updateCreatorSettings(@Req() req:any,@Body() body:any) { return this.service.updateCreatorSettings(this.userId(req),body); }
+
   @Post(':type') create(@Req() req:any,@Param('type') type:string,@Body() body:any) { return this.service.create(this.userId(req),type,body); }
   @Get('mine') mine(@Req() req:any,@Query('type') type?:string) { return this.service.listMine(this.userId(req),type); }
   @Get(':type/discover') discover(@Param('type') type:string,@Query('page') page?:string,@Query('limit') limit?:string,@Query('search') search?:string) { return this.service.listPublic(type,Number(page)||1,Number(limit)||20,search||''); }
