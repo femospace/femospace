@@ -9,6 +9,13 @@ export class Wallet extends Document {
     @Prop({ required: true, default: 0 })
     availableBalance: number;
 
+    // Separate from the cash wallet: daily promotional AI allowance, never spendable elsewhere.
+    @Prop({ required: true, default: 0, min: 0 })
+    dailyFreeAICredits: number;
+
+    @Prop({ type: String, default: null })
+    dailyFreeAICreditsDate: string | null;
+
     @Prop({ required: true, default: 0 })
     pendingBalance: number;
 
