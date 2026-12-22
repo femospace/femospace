@@ -80,12 +80,15 @@ export class CreatorStudioService {
     if (typeof updates.name === 'string') {
       updates.name=updates.name.trim().slice(0,80);
       if(updates.name.length<2) throw new BadRequestException('Name is too short');
-      // Only the primary owner may rename a space, once every 120 days.
-      if (String(entity.ownerId) !== userId) throw new ForbiddenException('Only the primary admin can change this name');
-      const lastChanged = entity.nameChangedAt ? new Date(entity.nameChangedAt).getTime() : 0;
-      const remaining = lastChanged + 120 * 24 * 60 * 60 * 1000 - Date.now();
-      if (remaining > 0) throw new BadRequestException('The name can be changed again after the 120-day waiting period');
-      updates.nameChangedAt = new Date();
+      if (updates.name === entity.name) delete updates.name;
+      else {
+        // Only the primary owner may rename a space, once every 120 days.
+        if (String(entity.ownerId) !== userId) throw new ForbiddenException('Only the primary admin can change this name');
+        const lastChanged = entity.nameChangedAt ? new Date(entity.nameChangedAt).getTime() : 0;
+        const remaining = lastChanged + 120 * 24 * 60 * 60 * 1000 - Date.now();
+        if (remaining > 0) throw new BadRequestException('The name can be changed again after the 120-day waiting period');
+        updates.nameChangedAt = new Date();
+      }
     }
     if (typeof updates.description === 'string') { updates.description=updates.description.trim(); if(updates.description.split(/\s+/).filter(Boolean).length>750) throw new BadRequestException('Description must be 750 words or fewer'); }
     if (typeof updates.bio === 'string') { updates.bio=updates.bio.trim(); if(updates.bio.split(/\s+/).filter(Boolean).length>100) throw new BadRequestException('Bio must be 100 words or fewer'); }
