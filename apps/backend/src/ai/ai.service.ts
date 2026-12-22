@@ -163,7 +163,7 @@ export class AIService {
         const conversation = await this.conversationModel.findOne({ _id: sendDto.conversationId, userId });
         if (!conversation) throw new NotFoundException('Conversation not found or access denied');
 
-        const wantsImage = this.isImageGenerationPrompt(sendDto.content);
+        const wantsImage = sendDto.mode === 'image' || (sendDto.mode !== 'chat' && this.isImageGenerationPrompt(sendDto.content));
         const creditCost = wantsImage ? this.AI_IMAGE_CREDIT_COST : this.AI_CREDIT_COST;
         const purpose = wantsImage ? 'Femo AI Image Generation' : 'Femo AI Chat';
         await this.walletService.deductAICredits(userId, creditCost, purpose);
