@@ -318,12 +318,27 @@ export class PostsService {
             filter.ownerId = { $in: [...followingIds, new Types.ObjectId(requesterId)] };
         }
         const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 30);
+        const pageOffset = (Math.max(page, 1) - 1) * safeLimit;
         let query = this.postModel.find(filter);
         query = mode === 'trending'
             ? query.sort({ 'stats.likes': -1, 'stats.comments': -1, 'stats.shares': -1, createdAt: -1 })
             : query.sort({ createdAt: -1 });
-        const posts = await query.skip((Math.max(page, 1) - 1) * safeLimit).limit(safeLimit)
+        // Country targeting is a recommendation boost, never a visibility restriction.
+        // Fetch a wider public candidate pool, then rank matching creator entities first.
+        const candidateLimit = mode === 'foryou' && user?.profile?.country ? Math.min(safeLimit * 4, 120) : safeLimit;
+        let posts = await query.skip(mode === 'foryou' && user?.profile?.country ? 0 : pageOffset).limit(candidateLimit)
             .populate({ path: 'ownerId', select: 'profile username roles isVip vipExpiresAt isCreatorCertified', model: 'User' }).exec();
+        if (mode === 'foryou' && user?.profile?.country && posts.length) {
+            const country = String(user.profile.country).trim().toUpperCase();
+            const entityIds = [...new Set(posts.filter((post:any) => ['page','group','channel'].includes(post.ownerType)).map((post:any) => String(post.ownerId?._id || post.ownerId)).filter((id:string) => Types.ObjectId.isValid(id)))];
+            const targeted = entityIds.length ? await this.creatorEntityModel.find({ _id: { $in: entityIds }, targetCountries: country, visibility: 'public', status: 'active' }).select('_id').lean().exec() : [];
+            const boostedIds = new Set(targeted.map((entity:any) => String(entity._id)));
+            posts = [...posts].sort((a:any,b:any) => {
+                const aBoost = ['page','group','channel'].includes(a.ownerType) && boostedIds.has(String(a.ownerId?._id || a.ownerId)) ? 1 : 0;
+                const bBoost = ['page','group','channel'].includes(b.ownerType) && boostedIds.has(String(b.ownerId?._id || b.ownerId)) ? 1 : 0;
+                return bBoost-aBoost || new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime();
+            }).slice(pageOffset, pageOffset + safeLimit);
+        }
         const withCreator = await this.attachCreatorEntities(posts);
         return validViewerId ? this.attachViewerState(withCreator, requesterId) : withCreator;
     }
