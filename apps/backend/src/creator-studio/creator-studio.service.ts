@@ -3,10 +3,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CreatorEntity, CreatorEntityDocument } from './schemas/creator-entity.schema';
 import { CreatorStudioNotification, CreatorStudioNotificationDocument, CreatorStudioSettings, CreatorStudioSettingsDocument } from './schemas/creator-studio-preferences.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class CreatorStudioService {
-  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>, @InjectModel(CreatorStudioSettings.name) private settings: Model<CreatorStudioSettingsDocument>) {}
+  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>, @InjectModel(CreatorStudioSettings.name) private settings: Model<CreatorStudioSettingsDocument>, private notificationsService: NotificationsService) {}
 
   private normalizeType(type: string) {
     if (!['page', 'group', 'channel'].includes(type)) throw new BadRequestException('Unsupported creator entity type');
@@ -45,7 +46,14 @@ export class CreatorStudioService {
       authorInvites:authorIds.map((id:string)=>({userId:new Types.ObjectId(id),status:'pending'})),
       members: [{ userId: new Types.ObjectId(userId), role: 'owner', status: 'active' }],
     });
-    for(const id of authorIds) await this.creatorNotifications.create({recipientId:new Types.ObjectId(id),creatorEntityId:entity._id,type:'member_request',title:'Creator author invitation',message:'You have been invited to publish posts, videos and reels for '+name+'.',targetUrl:'/creator'});
+    for(const id of authorIds) {
+      const message='You have been invited to publish posts, videos and reels for '+name+'.';
+      await this.creatorNotifications.create({recipientId:new Types.ObjectId(id),creatorEntityId:entity._id,type:'member_request',title:'Creator author invitation',message,targetUrl:'/creator'});
+      await this.notificationsService.createNotification({
+        userId:id,type:'creator_author_invite',category:'community',title:'Creator author invitation',
+        message,senderId:userId,entityType:type,entityId:String(entity._id),priority:'high'
+      });
+    }
     return entity;
   }
   async listMine(userId: string, type?: string) {
@@ -75,6 +83,7 @@ export class CreatorStudioService {
   }
   async update(userId: string, id: string, body: any) {
     const entity = await this.owned(userId,id);
+    if (String(entity.ownerId) !== userId) throw new ForbiddenException('Only the primary owner can edit this creator space');
     const updates: any = {};
     for (const key of ['name','description','bio','visibility','avatarUrl','coverUrl','categories','targetCountries','location','socialLinks']) if (body[key] !== undefined) updates[key] = body[key];
     if (typeof updates.name === 'string') {
