@@ -131,7 +131,8 @@ export class PostsService {
         } else {
             throw new ForbiddenException('Unsupported publishing destination');
         }
-        return this.postModel.find(filter).sort({ createdAt: -1 }).limit(50).exec();
+        const posts = await this.postModel.find(filter).sort({ createdAt: -1 }).limit(50).exec();
+        return this.attachCreatorEntities(posts);
     }
 
     async findAll(query: any = {}): Promise<PostDocument[]> {
@@ -314,7 +315,8 @@ export class PostsService {
             : query.sort({ createdAt: -1 });
         const posts = await query.skip((Math.max(page, 1) - 1) * safeLimit).limit(safeLimit)
             .populate({ path: 'ownerId', select: 'profile username roles isVip vipExpiresAt isCreatorCertified', model: 'User' }).exec();
-        return validViewerId ? this.attachViewerState(posts, requesterId) : posts;
+        const withCreator = await this.attachCreatorEntities(posts);
+        return validViewerId ? this.attachViewerState(withCreator, requesterId) : withCreator;
     }
 
     async getTrendingFeed(requesterId: string, page = 1, limit = 10) {
@@ -392,6 +394,21 @@ export class PostsService {
         post.pollOptions[optionIndex].voterIds.push(userIdObj);
 
         return post.save();
+    }
+
+
+    private async attachCreatorEntities(posts: any[]) {
+        const creatorPosts = posts.filter(post => ['page','group','channel'].includes(post.ownerType) && !post.creatorEntity);
+        if (!creatorPosts.length) return posts;
+        const ids = [...new Set(creatorPosts.map(post => String(post.ownerId?._id || post.ownerId)).filter(id => Types.ObjectId.isValid(id)))];
+        if (!ids.length) return posts;
+        const entities = await this.creatorEntityModel.find({_id:{$in:ids}}).select('type name slug avatarUrl coverUrl').lean().exec();
+        const byId = new Map(entities.map((entity:any)=>[String(entity._id),entity]));
+        for (const post of creatorPosts) {
+            const entity:any=byId.get(String(post.ownerId?._id || post.ownerId));
+            if (entity) post.creatorEntity={id:String(entity._id),type:entity.type,name:entity.name,slug:entity.slug,avatarUrl:entity.avatarUrl||'',coverUrl:entity.coverUrl||''};
+        }
+        return posts;
     }
 
     private async updatePostStats(postId: string, field: string, increment: number) {
