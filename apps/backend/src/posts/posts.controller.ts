@@ -76,6 +76,12 @@ export class PostsController {
         return this.postsService.delete(req.user.sub || req.user.userId, id);
     }
 
+    @Post(':id/view')
+    @UseGuards(JwtAuthGuard)
+    recordView(@Param('id') id: string) {
+        return this.postsService.recordView(id);
+    }
+
     @Post(':id/react')
     @UseGuards(JwtAuthGuard)
     react(@Req() req: any, @Param('id') id: string, @Body('type') type: string) {
