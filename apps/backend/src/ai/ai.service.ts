@@ -13,7 +13,7 @@ import { GeminiService } from '../common/services/gemini.service';
 export class AIService {
     private readonly logger = new Logger(AIService.name);
     private readonly AI_CREDIT_COST = 0.05;
-    private readonly AI_IMAGE_CREDIT_COST = 0.50;
+    private readonly AI_IMAGE_CREDIT_COST = 3;
 
     constructor(
         @InjectModel(AIConversation.name) private conversationModel: Model<AIConversationDocument>,
