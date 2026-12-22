@@ -166,7 +166,7 @@ export class AIService {
         const wantsImage = sendDto.mode === 'image' || (sendDto.mode !== 'chat' && this.isImageGenerationPrompt(sendDto.content));
         const creditCost = wantsImage ? this.AI_IMAGE_CREDIT_COST : this.AI_CREDIT_COST;
         const purpose = wantsImage ? 'Femo AI Image Generation' : 'Femo AI Chat';
-        await this.walletService.deductAICredits(userId, creditCost, purpose);
+        const creditSource = await this.walletService.deductAICredits(userId, creditCost, purpose);
 
         const userMessage = new this.messageModel({
             conversationId: sendDto.conversationId,
@@ -214,14 +214,14 @@ export class AIService {
             return [userMessage, aiMessage];
         } catch (error) {
             this.logger.error(`Femo AI request failed after provider fallback: ${error instanceof Error ? error.message : 'unknown error'}`);
-            await this.walletService.refundAICredits(userId, creditCost, purpose, 'All configured AI providers failed');
+            await this.walletService.refundAICredits(userId, creditCost, purpose, 'All configured AI providers failed', creditSource);
             throw new BadGatewayException(`Femo AI could not complete this request. Your ${creditCost} AI credits have been refunded. Please try again later.`);
         }
     }
 
     async generateToolResponse(userId: string, toolType: string, input: any): Promise<any> {
         const cost = 0.50;
-        await this.walletService.deductAICredits(userId, cost, `${toolType} Generation`);
+        const creditSource = await this.walletService.deductAICredits(userId, cost, `${toolType} Generation`);
         let systemPrompt = 'You are an expert content creator.';
         if (toolType === 'SEO_OPTIMIZER') systemPrompt = 'You are an SEO specialist. Optimize the following text for search engines, focusing on high-intent keywords.';
         if (toolType === 'AD_COPY') systemPrompt = 'You are a professional copywriter. Create high-converting ad copy for social media based on the provided product details.';
@@ -231,7 +231,7 @@ export class AIService {
             const result = await this.generateTextWithFailover([{ role: 'user', content: prompt }]);
             return { tool: toolType, content: result.content, meta: { creditsUsed: cost, engine: result.provider, timestamp: new Date().toISOString() } };
         } catch (error) {
-            await this.walletService.refundAICredits(userId, cost, `${toolType} Generation`, 'All AI providers failed');
+            await this.walletService.refundAICredits(userId, cost, `${toolType} Generation`, 'All AI providers failed', creditSource);
             throw new BadGatewayException('AI generation failed. Your credits have been refunded. Please try again.');
         }
     }
