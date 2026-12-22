@@ -255,6 +255,12 @@ export class VideosController {
     }
 
     @UseGuards(JwtAuthGuard)
+    @Post('post/:postId/view')
+    async viewByPost(@Param('postId') postId: string, @Request() req: any) {
+        return this.videosService.viewByPost(postId, this.userId(req));
+    }
+
+    @UseGuards(JwtAuthGuard)
     @Patch(':id')
     async update(@Param('id') id: string, @Request() req: any, @Body() data: UpdateVideoDto) {
         await this.assertMediaFileOwner((data as any).url, this.userId(req));
