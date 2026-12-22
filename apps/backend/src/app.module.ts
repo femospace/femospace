@@ -34,6 +34,7 @@ import { I18nMiddleware } from './common/middleware/i18n.middleware';
 import { I18nService } from './common/services/i18n.service';
 import { AdminModule } from './admin/admin.module';
 import { VerificationModule } from './verification/verification.module';
+import { CreatorStudioModule } from './creator-studio/creator-studio.module';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { VerificationModule } from './verification/verification.module';
     UsersModule,
     AdminModule,
     VerificationModule,
+    CreatorStudioModule,
     AuthModule,
     LegalModule,
     FeedModule,
