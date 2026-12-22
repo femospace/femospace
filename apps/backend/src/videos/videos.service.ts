@@ -158,7 +158,7 @@ export class VideosService {
             if (!['page','group','channel'].includes(ownerType) || !data.ownerId || !Types.ObjectId.isValid(data.ownerId)) throw new BadRequestException('A valid Page, Group or Channel is required');
             const entity = await this.creatorEntityModel.findById(data.ownerId).exec();
             if (!entity || entity.status !== 'active' || entity.type !== ownerType) throw new NotFoundException('Publishing destination not found');
-            const permitted = String(entity.ownerId) === creatorId || entity.members.some(member => String(member.userId) === creatorId && member.status === 'active' && ['owner','admin'].includes(member.role));
+            const permitted = String(entity.ownerId) === creatorId || entity.members.some(member => String(member.userId) === creatorId && member.status === 'active' && ['owner','admin','author'].includes(member.role));
             if (!permitted) throw new ForbiddenException('You do not have permission to publish to this destination');
             ownerId = String(entity._id);
             if (entity.visibility !== 'public' && effectiveVisibility === 'public') effectiveVisibility = 'private';
