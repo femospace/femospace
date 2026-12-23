@@ -49,7 +49,8 @@ export class CreatorController {
     @Roles('admin')
     async approveApplication(@Param('id') id: string, @Req() req: any) {
         const adminId = req.user.userId;
-        const application = await this.creatorService.approveApplication(id, adminId);
+        const adminName = [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
+        const application = await this.creatorService.approveApplication(id, adminId, adminName);
         return {
             success: true,
             message: 'Application approved successfully!',
@@ -66,7 +67,8 @@ export class CreatorController {
         @Body('reason') reason?: string
     ) {
         const adminId = req.user.userId;
-        const application = await this.creatorService.rejectApplication(id, adminId, reason);
+        const adminName = [req.user.firstName, req.user.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
+        const application = await this.creatorService.rejectApplication(id, adminId, reason, adminName);
         return {
             success: true,
             message: 'Application rejected.',
