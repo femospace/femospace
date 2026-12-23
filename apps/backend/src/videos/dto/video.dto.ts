@@ -91,6 +91,10 @@ export class VideoQueryDto {
     creatorId?: string;
 
     @IsOptional()
+    @IsString()
+    ownerId?: string;
+
+    @IsOptional()
     @IsNumber()
     page?: number;
 

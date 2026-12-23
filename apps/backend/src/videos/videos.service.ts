@@ -86,7 +86,7 @@ export class VideosService {
     }
 
     async findAll(requesterId: string, queryDto: VideoQueryDto) {
-        const { type, page = 1, limit = 10, search, tags, trending, creatorId, savedOnly } = queryDto;
+        const { type, page = 1, limit = 10, search, tags, trending, creatorId, ownerId, savedOnly } = queryDto;
         // Legacy demo accounts can contain non-ObjectId IDs; avoid Mongoose CastErrors.
         const requesterIsObjectId = typeof requesterId === 'string' && Types.ObjectId.isValid(requesterId);
         const user = requesterIsObjectId ? await this.usersService.findById(requesterId) : null;
@@ -97,6 +97,16 @@ export class VideosService {
         const query: any = { $or: [{ visibility: 'public' }, { creatorId: requesterId }, { ownerId: { $in: accessibleEntities } }], creatorId: { $ne: 'sys-admin' }, url: { $nin: ['', null] } };
         if (type) query.type = type;
         if (creatorId && Types.ObjectId.isValid(creatorId)) query.creatorId = creatorId;
+        // Creator-space videos are owned by the Page/Group/Channel entity, while
+        // creatorId remains the uploading user. Filter on ownerId for entity profiles.
+        if (ownerId && Types.ObjectId.isValid(ownerId)) {
+            query.ownerId = new Types.ObjectId(ownerId);
+            query.$or = [
+                { visibility: 'public' },
+                { creatorId: requesterId },
+                { ownerId: { $in: accessibleEntities } },
+            ];
+        }
         if (savedOnly === 'true') query.savedBy = requesterId;
         if (type === 'live') query.isLive = true;
         if (isMinor) query.contentSafetyLevel = 'safe';
@@ -117,6 +127,9 @@ export class VideosService {
             const creatorId = String(video.creatorId || '');
             const creator = Types.ObjectId.isValid(creatorId) ? await this.usersService.findById(creatorId) : null;
             const profile: any = (creator as any)?.profile || {};
+            const ownerEntity = video.ownerId && Types.ObjectId.isValid(String(video.ownerId))
+                ? await this.creatorEntityModel.findById(video.ownerId).select('isCreatorCertified name slug avatarUrl').lean().exec()
+                : null;
             const liveStream = video.type === 'live' && video.liveStreamId
                 ? await this.liveStreamModel.findById(video.liveStreamId).select('currentViewers').lean().exec()
                 : null;
@@ -139,7 +152,7 @@ export class VideosService {
                     avatarUrl: profile.avatarUrl || (creator as any)?.avatarUrl || '',
                     isVerified: Boolean((creator as any)?.isVerified),
                     isVip: Boolean((creator as any)?.isVip && (!(creator as any)?.vipExpiresAt || new Date((creator as any).vipExpiresAt).getTime() > Date.now())),
-                    isCreatorCertified: Boolean((creator as any)?.isCreatorCertified),
+                    isCreatorCertified: Boolean((creator as any)?.isCreatorCertified || (ownerEntity as any)?.isCreatorCertified),
                 },
                 likes: postStats?.likedBy || (video.likes || []).map((id: any) => String(id)),
                 isLiked: postStats?.isLiked ?? (video.likes || []).some((id: any) => String(id) === requesterId),
@@ -147,6 +160,8 @@ export class VideosService {
                 commentsCount: postStats?.comments ?? video.metrics?.comments ?? 0,
                 sharesCount: postStats?.shares ?? video.metrics?.shares ?? 0,
                 views: postStats?.views ?? video.metrics?.views ?? 0,
+                ownerIsCreatorCertified: Boolean((ownerEntity as any)?.isCreatorCertified),
+                creatorEntity: ownerEntity ? { isCreatorCertified: Boolean((ownerEntity as any).isCreatorCertified), name: (ownerEntity as any).name, slug: (ownerEntity as any).slug, avatarUrl: (ownerEntity as any).avatarUrl } : undefined,
                 viewerCount: (liveStream as any)?.currentViewers || 0,
             };
         }));
