@@ -16,7 +16,7 @@ export const AdminRole = {
 export type AdminRoleType = typeof AdminRole[keyof typeof AdminRole];
 export interface AdminUser {
   id: string; firstName: string; lastName: string; serviceNumber: string;
-  role: AdminRoleType; department?: string; jobTitle?: string; notes?: string; language?: string;
+  role: AdminRoleType; email?: string; department?: string; jobTitle?: string; notes?: string; language?: string;
 }
 
 const TOKEN_KEY = 'femospace_admin_access_token';
@@ -68,6 +68,43 @@ class AdminAuthService {
     this.currentUser = null;
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(SESSION_KEY);
+  }
+
+
+  async getEmployees(): Promise<AdminUser[]> {
+    const token = this.getToken();
+    if (!token) throw new Error('Admin session expired. Please sign in again.');
+    const response = await fetch(`${API_BASE_URL}/admin/personnel`, { headers: { Authorization: `Bearer ${token}` } });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(result.items)) throw new Error(result.message || 'Could not load personnel records.');
+    return result.items.map((item: any) => ({
+      id: String(item._id || item.id), firstName: item.firstName || '', lastName: item.lastName || '',
+      serviceNumber: item.serviceNumber || '', role: item.role as AdminRoleType, email: item.email || '',
+      department: item.department || '', jobTitle: item.jobTitle || '', notes: item.notes || '',
+    }));
+  }
+
+  async registerEmployee(data: { firstName: string; lastName: string; email: string; role: AdminRoleType; department?: string; notes?: string }): Promise<{ employee: AdminUser; generatedCredentials: { serviceNumber: string; secretKey: string } }> {
+    const token = this.getToken();
+    if (!token) throw new Error('Admin session expired. Please sign in again.');
+    const response = await fetch(`${API_BASE_URL}/admin/personnel`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.generatedCredentials) throw new Error(result.message || 'Could not register personnel.');
+    const employee: AdminUser = {
+      id: String(result._id || result.id), firstName: result.firstName || data.firstName,
+      lastName: result.lastName || data.lastName, serviceNumber: result.serviceNumber || result.generatedCredentials.serviceNumber,
+      role: (result.role || data.role) as AdminRoleType, email: result.email || data.email,
+      department: result.department || data.department || '', jobTitle: result.jobTitle || '', notes: result.notes || data.notes || '',
+    };
+    return { employee, generatedCredentials: result.generatedCredentials };
+  }
+
+  async updateUserLanguagePreference(languageCode: string): Promise<void> {
+    localStorage.setItem('femospace_admin_language', languageCode);
   }
 
   getCurrentUser(): AdminUser | null {

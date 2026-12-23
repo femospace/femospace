@@ -45,6 +45,12 @@ export class CreatorApplication {
     reviewedBy: Types.ObjectId;
 
     @Prop()
+    reviewedByAdminId: string;
+
+    @Prop()
+    reviewedByAdminName: string;
+
+    @Prop()
     reviewedAt: Date;
 
     @Prop()

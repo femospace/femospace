@@ -1,6 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CreatorStudioService } from './creator-studio.service';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 
 @Controller('creator-studio')
 @UseGuards(JwtAuthGuard)
@@ -15,6 +17,11 @@ export class CreatorStudioController {
   @Patch('settings') updateCreatorSettings(@Req() req:any,@Body() body:any) { return this.service.updateCreatorSettings(this.userId(req),body); }
 
   @Post(':type') create(@Req() req:any,@Param('type') type:string,@Body() body:any) { return this.service.create(this.userId(req),type,body); }
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Get('admin/entities')
+  adminEntities(@Query('type') type?: string) { return this.service.listAllForAdmin(type); }
+
   @Get('author-invites') authorInvites(@Req() req:any) { return this.service.myAuthorInvites(this.userId(req)); }
   @Post('entity/:id/author-invite-response') authorInviteResponse(@Req() req:any,@Param('id') id:string,@Body('decision') decision:string) { return this.service.respondToAuthorInvite(this.userId(req),id,decision); }
   @Get('mine') mine(@Req() req:any,@Query('type') type?:string) { return this.service.listMine(this.userId(req),type); }

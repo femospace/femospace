@@ -5,6 +5,7 @@ import { User, UserDocument } from './schemas/user.schema';
 import { CreatorApplication, CreatorApplicationDocument } from './schemas/creator-application.schema';
 import { ApplyCreatorDto } from './dto/apply-creator.dto';
 import { CreatorEntity, CreatorEntityDocument } from '../creator-studio/schemas/creator-entity.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class CreatorService {
@@ -12,6 +13,7 @@ export class CreatorService {
         @InjectModel(User.name) private userModel: Model<UserDocument>,
         @InjectModel(CreatorApplication.name) private creatorApplicationModel: Model<CreatorApplicationDocument>,
         @InjectModel(CreatorEntity.name) private creatorEntityModel: Model<CreatorEntityDocument>,
+        private readonly notificationsService: NotificationsService,
     ) { }
 
     async applyForCreatorCertification(userId: string, applyCreatorDto: ApplyCreatorDto & { accountId?: string }): Promise<CreatorApplicationDocument> {
@@ -62,7 +64,18 @@ export class CreatorService {
             status: 'pending',
         });
 
-        return application.save();
+        const saved = await application.save();
+        await this.notificationsService.createNotification({
+            userId: String(user._id),
+            type: 'creator_certification_submitted',
+            category: 'business',
+            title: 'Creator certification application received',
+            message: 'Your Creator Certification application for "' + saved.creatorAccountName + '" has been received and is waiting for review.',
+            entityType: 'creator_certification',
+            entityId: String(saved._id),
+            priority: 'medium',
+        });
+        return saved;
     }
 
     async getMyApplication(userId: string, accountId = 'profile'): Promise<CreatorApplicationDocument | null> {
@@ -80,12 +93,12 @@ export class CreatorService {
 
         return this.creatorApplicationModel
             .find(filter)
-            .populate('userId', 'username email profile femoId')
+            .populate('userId', 'username email femoMail profile femoId isCreatorCertified')
             .sort({ createdAt: -1 })
             .exec();
     }
 
-    async approveApplication(applicationId: string, adminId: string): Promise<CreatorApplicationDocument> {
+    async approveApplication(applicationId: string, adminId: string, adminName = 'FemoSpace Admin'): Promise<CreatorApplicationDocument> {
         const application = await this.creatorApplicationModel.findById(applicationId);
         if (!application) {
             throw new NotFoundException('Application not found');
@@ -97,7 +110,8 @@ export class CreatorService {
 
         // Update application
         application.status = 'approved';
-        application.reviewedBy = new Types.ObjectId(adminId);
+        application.reviewedByAdminId = String(adminId || '');
+        application.reviewedByAdminName = String(adminName || 'FemoSpace Admin');
         application.reviewedAt = new Date();
         await application.save();
 
@@ -109,10 +123,25 @@ export class CreatorService {
             await this.creatorEntityModel.findByIdAndUpdate(application.accountId, { $set: { isCreatorCertified: true } });
         }
 
+        const user = await this.userModel.findById(application.userId).exec();
+        if (user) {
+            await this.notificationsService.createNotification({
+                userId: String(user._id),
+                type: 'creator_certification_approved',
+                category: 'business',
+                title: 'Creator certification approved',
+                message: 'Congratulations! Your Creator Certification application for "' + application.creatorAccountName + '" has been approved.',
+                senderId: String(adminId || ''),
+                senderName: String(adminName || 'FemoSpace Admin'),
+                entityType: 'creator_certification',
+                entityId: String(application._id),
+                priority: 'high',
+            });
+        }
         return application;
     }
 
-    async rejectApplication(applicationId: string, adminId: string, reason?: string): Promise<CreatorApplicationDocument> {
+    async rejectApplication(applicationId: string, adminId: string, reason?: string, adminName = 'FemoSpace Admin'): Promise<CreatorApplicationDocument> {
         const application = await this.creatorApplicationModel.findById(applicationId);
         if (!application) {
             throw new NotFoundException('Application not found');
@@ -124,13 +153,29 @@ export class CreatorService {
 
         // Update application
         application.status = 'rejected';
-        application.reviewedBy = new Types.ObjectId(adminId);
+        application.reviewedByAdminId = String(adminId || '');
+        application.reviewedByAdminName = String(adminName || 'FemoSpace Admin');
         application.reviewedAt = new Date();
         if (reason) {
             application.rejectionReason = reason;
         }
         await application.save();
 
+        const user = await this.userModel.findById(application.userId).exec();
+        if (user) {
+            await this.notificationsService.createNotification({
+                userId: String(user._id),
+                type: 'creator_certification_rejected',
+                category: 'business',
+                title: 'Creator certification application update',
+                message: 'Your Creator Certification application for "' + application.creatorAccountName + '" was not approved.' + (application.rejectionReason ? ' Reason: ' + application.rejectionReason : ' Please review your details before applying again.'),
+                senderId: String(adminId || ''),
+                senderName: String(adminName || 'FemoSpace Admin'),
+                entityType: 'creator_certification',
+                entityId: String(application._id),
+                priority: 'high',
+            });
+        }
         return application;
     }
 }

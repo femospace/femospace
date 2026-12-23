@@ -11,48 +11,42 @@ export const EmployeeManagement: React.FC = () => {
     const [formData, setFormData] = useState<{
         firstName: string;
         lastName: string;
-        serviceNumber: string;
-        secretKey: string;
+        email: string;
         role: AdminRoleType;
         department: string;
         notes: string;
     }>({
         firstName: '',
         lastName: '',
-        serviceNumber: '',
-        secretKey: '',
+        email: '',
         role: AdminRole.GENERAL_STAFF,
         department: '',
         notes: ''
     });
 
     useEffect(() => {
-        if (admin) {
-            const list = adminAuthService.getEmployees(admin);
-            setEmployees(list);
+        let active = true;
+        if (admin?.role === AdminRole.SUPER_ADMIN) {
+            void adminAuthService.getEmployees().then(list => { if (active) setEmployees(list); }).catch(error => {
+                if (active) alert(error instanceof Error ? error.message : 'Could not load personnel records.');
+            });
+        } else {
+            setEmployees([]);
         }
+        return () => { active = false; };
     }, [admin]);
 
-    const handleRegister = (e: React.FormEvent) => {
+    const handleRegister = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!admin) return;
-
+        if (!admin || admin.role !== AdminRole.SUPER_ADMIN) return;
         try {
-            adminAuthService.registerEmployee(formData, admin);
+            const created = await adminAuthService.registerEmployee(formData);
             setIsRegistering(false);
-            setEmployees(adminAuthService.getEmployees(admin));
-            // Reset form
-            setFormData({
-                firstName: '',
-                lastName: '',
-                serviceNumber: '',
-                secretKey: '',
-                role: AdminRole.GENERAL_STAFF,
-                department: '',
-                notes: ''
-            });
+            setEmployees(await adminAuthService.getEmployees());
+            alert('Staff registered successfully.\nService Number: ' + created.generatedCredentials.serviceNumber + '\nSecret Key: ' + created.generatedCredentials.secretKey + '\nSave these credentials securely; the secret key will not be shown again.');
+            setFormData({ firstName: '', lastName: '', email: '', role: AdminRole.GENERAL_STAFF, department: '', notes: '' });
         } catch (error) {
-            alert('Failed to register employee: Only Super Admin has this clearance.');
+            alert(error instanceof Error ? error.message : 'Failed to register employee.');
         }
     };
 
@@ -210,21 +204,20 @@ export const EmployeeManagement: React.FC = () => {
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-6">
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Service Number</label>
-                                    <input required value={formData.serviceNumber} onChange={e => setFormData({ ...formData, serviceNumber: e.target.value })} placeholder="0209..." className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-blue-500 font-mono" />
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Secret Key</label>
-                                    <input required type="password" value={formData.secretKey} onChange={e => setFormData({ ...formData, secretKey: e.target.value })} className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-blue-500 font-mono" />
-                                </div>
+                            <div className="space-y-2">
+                                <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Work Email</label>
+                                <input required type="email" value={formData.email} onChange={e => setFormData({ ...formData, email: e.target.value })} placeholder="staff@femospace.space" className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-blue-500" />
                             </div>
 
                             <div className="grid grid-cols-2 gap-6">
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Assigned Role</label>
                                     <select value={formData.role} onChange={e => setFormData({ ...formData, role: e.target.value as AdminRoleType })} className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-sm font-bold text-white outline-none focus:border-blue-500">
+                                        <option value={AdminRole.MANAGER_1}>MANAGER 1</option>
+                                        <option value={AdminRole.MANAGER_2}>MANAGER 2</option>
+                                        <option value={AdminRole.CEO}>CEO</option>
+                                        <option value={AdminRole.ADMIN}>ADMIN</option>
+                                        <option value={AdminRole.A_PLUS_ACCOUNTANT}>A+ ACCOUNTANT</option>
                                         <option value={AdminRole.MANAGER}>MANAGER</option>
                                         <option value={AdminRole.SUPPORT_AGENT}>SUPPORT AGENT</option>
                                         <option value={AdminRole.COMPLAINT_SPECIALIST}>COMPLAINT SPECIALIST</option>

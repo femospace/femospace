@@ -7,6 +7,7 @@ import { CreatorApplication, CreatorApplicationSchema } from './schemas/creator-
 import { Notification, NotificationSchema } from '../notifications/schemas/notification.schema';
 
 import { LegalModule } from '../legal/legal.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { CreatorEntity, CreatorEntitySchema } from '../creator-studio/schemas/creator-entity.schema';
 
 import { UsersController } from './users.controller';
@@ -27,6 +28,7 @@ import { CreatorService } from './creator.service';
       { name: CreatorEntity.name, schema: CreatorEntitySchema },
     ]),
     LegalModule,
+    NotificationsModule,
   ],
   controllers: [UsersController, VipController, VipStripeWebhookController, CreatorController],
   providers: [UsersService, VipService, CreatorService],
