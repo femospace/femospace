@@ -61,6 +61,28 @@ export class CreatorStudioService {
     if (type) filter.type = this.normalizeType(type);
     return this.entities.find(filter).sort({ updatedAt: -1 }).lean().exec();
   }
+  async listAllForAdmin(type?: string) {
+    const filter: any = { status: { $ne: 'deleted' } };
+    if (type) filter.type = this.normalizeType(type);
+    const records: any[] = await this.entities.find(filter)
+      .populate('ownerId', 'username email femoMail femoId profile isCreatorCertified')
+      .populate('members.userId', 'username email femoMail femoId profile')
+      .sort({ createdAt: -1 }).lean().exec();
+    return records.map((entity: any) => {
+      const active = (entity.members || []).filter((member: any) => member.status === 'active');
+      return {
+        ...entity,
+        stats: {
+          membersCount: active.length,
+          subscribersCount: active.filter((member: any) => member.role === 'subscriber').length,
+          followersCount: entity.type === 'channel'
+            ? active.filter((member: any) => member.role === 'subscriber').length
+            : active.filter((member: any) => !['owner', 'admin'].includes(member.role)).length,
+        },
+      };
+    });
+  }
+
   async listPublic(type: string, page = 1, limit = 20, search = '') {
     this.normalizeType(type);
     const safePage = Math.max(1, Number(page) || 1), safeLimit = Math.min(50, Math.max(1, Number(limit) || 20));
