@@ -18,8 +18,8 @@ export class ContactSupportRequest {
   @Prop({ type: Types.ObjectId, ref: 'User', default: null }) assignedAdminId?: Types.ObjectId | null;
   @Prop({ default: '' }) assignedAdminName?: string;
   @Prop({ type: [{ senderType: String, senderName: String, senderId: String, message: String, createdAt: Date }], default: [] }) replies: Array<{ senderType: string; senderName: string; senderId: string; message: string; createdAt: Date }>;
-  @Prop({ default: null }) acceptedAt?: Date | null;
-  @Prop({ default: null }) lastRepliedAt?: Date | null;
+  @Prop({ type: Date, default: null }) acceptedAt?: Date | null;
+  @Prop({ type: Date, default: null }) lastRepliedAt?: Date | null;
   @Prop({ default: false }) acknowledgementEmailSent: boolean;
   @Prop({ default: false }) lastReplyEmailSent: boolean;
 }
