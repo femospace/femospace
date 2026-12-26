@@ -258,6 +258,17 @@ export class CreatorStudioService {
     }));
   }
 
+  async adminResolveUserByFemoId(value: string) {
+    const femoId = Number(String(value || '').trim());
+    if (!Number.isSafeInteger(femoId) || femoId <= 0) throw new BadRequestException('Enter a valid Femo ID');
+    const user = await this.entities.db.collection('users').findOne(
+      { femoId },
+      { projection: { _id: 1, femoId: 1, username: 1, email: 1, femoMail: 1, profile: 1, roles: 1 } },
+    );
+    if (!user) throw new NotFoundException('No user found for this Femo ID');
+    return { _id: String(user._id), femoId: user.femoId, username: user.username, email: user.email, femoMail: user.femoMail, profile: user.profile || {}, roles: user.roles || [] };
+  }
+
   async adminEntityDetails(id: string) {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
     const entity: any = await this.entities.findById(id)
@@ -352,12 +363,37 @@ export class CreatorStudioService {
       if (previousOwner !== ownerId) changed.push('primary owner');
       if (adminIds.length || authorIds.length) changed.push('admins/authors');
     }
+    const requestCreatorBadge = body?.requestCreatorBadge === true;
+    const oldCreatorBadge = !!entity.isCreatorCertified;
+    const oldVipBadge = !!entity.isVip;
+    if (body?.isCreatorCertified !== undefined) {
+      entity.isCreatorCertified = !!body.isCreatorCertified;
+      if (oldCreatorBadge !== entity.isCreatorCertified) changed.push('creator badge');
+    }
+    if (body?.isVip !== undefined) {
+      entity.isVip = !!body.isVip;
+      if (oldVipBadge !== entity.isVip) changed.push('VIP badge');
+    }
+    if (requestCreatorBadge) {
+      entity.creatorBadgeRequested = true;
+      changed.push('creator badge request');
+    }
     await entity.save();
     if (changed.length) {
       const actor = [admin?.firstName,admin?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
       const title = 'Creator space updated by Admin';
       const message = actor + ' updated ' + entity.type + ' "' + entity.name + '". Changed: ' + [...new Set(changed)].join(', ') + '.';
       await this.notifyCreatorSpaceAdmins(entity, admin, title, message, previousRecipients);
+    }
+    if (requestCreatorBadge) {
+      const badgeMessage = 'FemoSpace Admin has invited the eligible owner, admins and authors to request Creator Certification for the ' + entity.type + ' "' + entity.name + '". Open Creator Studio and submit a Creator Badge request with the required details.';
+      await this.notifyCreatorSpaceAdmins(entity, admin, 'Creator badge request is available', badgeMessage, previousRecipients);
+    }
+    if (oldCreatorBadge !== !!entity.isCreatorCertified) {
+      await this.notifyCreatorSpaceAdmins(entity, admin, entity.isCreatorCertified ? 'Creator badge granted' : 'Creator badge removed', 'The Creator badge for the ' + entity.type + ' "' + entity.name + '" was ' + (entity.isCreatorCertified ? 'granted' : 'removed') + ' by FemoSpace Admin.', previousRecipients);
+    }
+    if (oldVipBadge !== !!entity.isVip) {
+      await this.notifyCreatorSpaceAdmins(entity, admin, entity.isVip ? 'VIP badge granted' : 'VIP badge removed', 'The VIP badge for the ' + entity.type + ' "' + entity.name + '" was ' + (entity.isVip ? 'granted' : 'removed') + ' by FemoSpace Admin.', previousRecipients);
     }
     return {success:true, changed:[...new Set(changed)], entity:await this.adminEntityDetails(id)};
   }
