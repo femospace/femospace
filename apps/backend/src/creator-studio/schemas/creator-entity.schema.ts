@@ -31,6 +31,11 @@ export class CreatorEntity {
   @Prop({ type: [String], default: [] }) categories: string[];
   @Prop({ default: '' }) avatarUrl: string;
   @Prop({ default: 'active', enum: ['active', 'restricted', 'deleted'], index: true }) status: string;
+  @Prop({ default: null, enum: ['block', 'suspend', null] }) restrictionType?: string | null;
+  @Prop({ default: '' }) restrictionReason: string;
+  @Prop({ default: null }) restrictionStartedAt?: Date | null;
+  @Prop({ default: null }) restrictionExpiresAt?: Date | null;
+  @Prop({ type: [Object], default: [] }) adminModerationHistory: Record<string, any>[];
   @Prop({ default: 0 }) postCount: number;
   @Prop({ default: false, index: true }) isVip: boolean;
   @Prop() vipExpiresAt?: Date;
