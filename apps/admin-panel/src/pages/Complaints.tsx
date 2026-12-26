@@ -1,3 +1,4 @@
+import { ContactSupportInbox } from '../components/ContactSupportInbox';
 import React from 'react';
 import { AlertCircle, Shield, MessageSquare, ArrowUpRight, CheckCircle2, MoreVertical, Search, Filter, Zap } from 'lucide-react';
 
@@ -11,7 +12,9 @@ export const ComplaintsEscalation: React.FC = () => {
 
     return (
         <div className="space-y-10 animate-fade-in pb-20">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <ContactSupportInbox />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 {[
                     { label: 'Active Complaints', value: '184', icon: <AlertCircle size={20} className="text-amber-400" /> },
                     { label: 'Escalated Cases', value: '12', icon: <ArrowUpRight size={20} className="text-rose-400" /> },
