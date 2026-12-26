@@ -67,8 +67,8 @@ export class ContactSupportService {
   }
 
   async accept(id: string, admin: any) {
-    const adminId = String(admin?.userId || admin?.sub || admin?.id || '');
-    const adminName = String(admin?.name || admin?.username || admin?.email || 'FemoSpace Support').slice(0,120);
+    const adminId = String(admin?.adminId || admin?.userId || admin?.sub || admin?.id || '');
+    const adminName = String(admin?.name || [admin?.firstName, admin?.lastName].filter(Boolean).join(' ') || admin?.username || admin?.email || 'FemoSpace Support').slice(0,120);
     const row = await this.requests.findOneAndUpdate(
       { _id: id, status: { $in: ['new','accepted','in_progress'] } },
       { $set: { status: 'accepted', assignedAdminId: Types.ObjectId.isValid(adminId) ? new Types.ObjectId(adminId) : null, assignedAdminName: adminName, acceptedAt: new Date() } },
