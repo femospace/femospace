@@ -1272,6 +1272,69 @@ export class AdminController {
     return { source: 'mongodb', item: await this.adminContentEnrich(kind, item) };
   }
 
+  private async notifyContentOwner(kind: string, item: any, action: 'updated' | 'hidden' | 'restored' | 'deleted', adminName: string, reason = '', changedFields: string[] = []) {
+    try {
+      let recipientId = String(item.creatorId || item.createdBy || item.userId || '');
+      const ownerType = String(item.ownerType || item.creatorEntity?.type || 'user').toLowerCase();
+      const ownerId = String(item.ownerId || '');
+      if (ownerType !== 'user' && ownerId && Types.ObjectId.isValid(ownerId)) {
+        const entity: any = await this.connection.collection('creatorentities').findOne(
+          { _id: new Types.ObjectId(ownerId) },
+          { projection: { ownerId: 1, createdBy: 1, userId: 1 } },
+        );
+        recipientId = String(entity?.ownerId || entity?.createdBy || entity?.userId || recipientId);
+      } else if (!recipientId) {
+        recipientId = ownerId;
+      }
+      if (!recipientId || !Types.ObjectId.isValid(recipientId)) return { sent: false, reason: 'No valid content owner' };
+      const labels: Record<string, string> = {
+        updated: 'Content updated by FemoSpace Admin',
+        hidden: 'Your content was hidden by FemoSpace Admin',
+        restored: 'Your content was restored by FemoSpace Admin',
+        deleted: 'Your content was deleted by FemoSpace Admin',
+      };
+      const contentType = kind === 'video'
+        ? (item.type === 'live' ? 'Live' : item.type === 'reel' ? 'Reel' : 'Video')
+        : (Array.isArray(item.media) && item.media.length ? 'Image post' : 'Text post');
+      const contentTitle = String(item.title || item.description || item.content || contentType).slice(0, 240);
+      const statement = [
+        'FemoSpace Content Management notice',
+        '',
+        'Action: ' + action.toUpperCase(),
+        'Content type: ' + contentType,
+        'Content: ' + contentTitle,
+        'Content ID: ' + String(item._id),
+        'Admin: ' + adminName,
+        'Date: ' + new Date().toISOString(),
+        changedFields.length ? 'Changed fields: ' + changedFields.join(', ') : '',
+        reason ? 'Reason: ' + reason : '',
+        '',
+        'If you have questions about this action, please contact FemoSpace Support.',
+      ].filter(Boolean).join('\n');
+      const notice: any = await this.notifications.create({
+        userId: recipientId,
+        type: 'admin_content_' + action,
+        category: 'system',
+        title: labels[action],
+        message: action === 'updated'
+          ? 'The FemoSpace Admin Team changed your ' + contentType.toLowerCase() + '. Select View details to see what changed.'
+          : 'The FemoSpace Admin Team ' + action + ' your ' + contentType.toLowerCase() + '. Select View details for the full statement.',
+        details: statement,
+        senderId: 'femospace-admin',
+        senderName: 'FemoSpace Admin',
+        senderAvatarUrl: 'https://femospace.space/favicon.ico',
+        entityType: 'content',
+        entityId: String(item._id),
+        priority: 'high',
+        deliveryChannels: ['in-app'],
+        isRead: false,
+      });
+      return { sent: !!notice?._id, notificationId: notice?._id ? String(notice._id) : null, recipientId };
+    } catch (error) {
+      return { sent: false, reason: error instanceof Error ? error.message : 'Notification creation failed' };
+    }
+  }
+
   @Patch('content/:kind/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin')
@@ -1292,7 +1355,8 @@ export class AdminController {
     await collection.updateOne({ _id: item._id }, { $set: set });
     const adminName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
     await this.audit.log({ userId: String(item.ownerId || item.creatorId || ''), action: 'ADMIN_CONTENT_UPDATED', category: 'CONTENT_MODERATION', metadata: { contentId: id, contentKind: kind, adminId: String(req.user?.adminId || req.user?.sub || ''), adminName, changedFields: Object.keys(set), changedAt: new Date().toISOString() }, status: 'SUCCESS' });
-    return { success: true, source: 'mongodb', item: await this.adminContentEnrich(kind, { ...item, ...set }) };
+    const notification = await this.notifyContentOwner(kind, item, 'updated', adminName, '', Object.keys(set));
+    return { success: true, notification, source: 'mongodb', item: await this.adminContentEnrich(kind, { ...item, ...set }) };
   }
 
   @Patch('content/:kind/:id/moderation')
@@ -1314,6 +1378,8 @@ export class AdminController {
     }
     await collection.updateOne({ _id: item._id }, { $set: update });
     await this.audit.log({ userId: String(item.ownerId || item.creatorId || ''), action: 'ADMIN_CONTENT_' + action.toUpperCase(), category: 'CONTENT_MODERATION', metadata: { contentId: id, contentKind: kind, adminId: String(req.user?.adminId || req.user?.sub || ''), adminName: update.moderationByName, reason: update.moderationNote, moderatedAt: now.toISOString() }, status: 'SUCCESS' });
-    return { success: true, action, item: await this.adminContentEnrich(kind, { ...item, ...update }) };
+    const notificationAction: 'hidden' | 'deleted' | 'restored' | null = action === 'hide' ? 'hidden' : action === 'delete' ? 'deleted' : action === 'restore' || action === 'publish' ? 'restored' : null;
+    const notification = notificationAction ? await this.notifyContentOwner(kind, item, notificationAction, update.moderationByName, update.moderationNote) : { sent: false, reason: 'No user notification for this action' };
+    return { success: true, action, notification, item: await this.adminContentEnrich(kind, { ...item, ...update }) };
   }
 }
