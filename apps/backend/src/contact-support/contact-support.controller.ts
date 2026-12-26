@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Req, UseGuards, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -12,16 +12,7 @@ export class ContactSupportController {
   @Post()
   async submit(@Body() body: any, @Req() req: any) {
     let user: any = null;
-    const header = String(req.headers?.authorization || '');
-    if (header.startsWith('Bearer ')) {
-      try {
-        const jwt = await import('@nestjs/jwt');
-        const config = await import('@nestjs/config');
-        void jwt; void config;
-      } catch { /* Guest submission remains available. */ }
-    }
-    // User identity is resolved only by the authenticated companion endpoint.
-    return this.support.submit(body, user);
+    // Guest requests are accepted without credentials; identity is never trusted from guest payload as an account ID.\n    return this.support.submit(body, user);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -67,7 +58,7 @@ export class ContactSupportController {
     const roles = [req.user?.adminRole, req.user?.role, ...(Array.isArray(req.user?.roles) ? req.user.roles : [])].map((x: any) => String(x || '').toUpperCase().replace(/ /g,'_'));
     if (!roles.some((x: string) => ['SUPER_ADMIN','ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','SUPPORT_AGENT'].includes(x))) {
       const id = String(req.user?.userId || req.user?.id || req.user?.sub || '');
-      if (!req.user?.isAdmin && !req.user?.isStaff && !['femospace-super-admin'].includes(id)) throw new Error('Administrator access required');
+      if (!req.user?.isAdmin && !req.user?.isStaff && !['femospace-super-admin'].includes(id)) throw new ForbiddenException('Administrator access required');
     }
   }
 }
