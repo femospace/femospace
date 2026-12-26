@@ -1272,7 +1272,7 @@ export class AdminController {
     return { source: 'mongodb', item: await this.adminContentEnrich(kind, item) };
   }
 
-  private async notifyContentOwner(kind: string, item: any, action: 'updated' | 'hidden' | 'restored' | 'deleted', adminName: string, reason = '', changedFields: string[] = []) {
+  private async notifyContentOwner(kind: string, item: any, action: 'updated' | 'hidden' | 'restored' | 'deleted' | 'permanent_deleted', adminName: string, reason = '', changedFields: string[] = []) {
     try {
       let recipientId = String(item.creatorId || item.createdBy || item.userId || '');
       const ownerType = String(item.ownerType || item.creatorEntity?.type || 'user').toLowerCase();
@@ -1292,6 +1292,7 @@ export class AdminController {
         hidden: 'Your content was hidden by FemoSpace Admin',
         restored: 'Your content was restored by FemoSpace Admin',
         deleted: 'Your content was deleted by FemoSpace Admin',
+        permanent_deleted: 'Your content was permanently deleted by FemoSpace Admin',
       };
       const contentType = kind === 'video'
         ? (item.type === 'live' ? 'Live' : item.type === 'reel' ? 'Reel' : 'Video')
@@ -1318,7 +1319,7 @@ export class AdminController {
         title: labels[action],
         message: action === 'updated'
           ? 'The FemoSpace Admin Team changed your ' + contentType.toLowerCase() + '. Select View details to see what changed.'
-          : 'The FemoSpace Admin Team ' + action + ' your ' + contentType.toLowerCase() + '. Select View details for the full statement.',
+          : 'The FemoSpace Admin Team ' + (action === 'permanent_deleted' ? 'permanently deleted' : action) + ' your ' + contentType.toLowerCase() + '. Select View details for the full statement.',
         details: statement,
         senderId: 'femospace-admin',
         senderName: 'FemoSpace Admin',
@@ -1382,4 +1383,40 @@ export class AdminController {
     const notification = notificationAction ? await this.notifyContentOwner(kind, item, notificationAction, update.moderationByName, update.moderationNote) : { sent: false, reason: 'No user notification for this action' };
     return { success: true, action, notification, item: await this.adminContentEnrich(kind, { ...item, ...update }) };
   }
+
+  @Delete('content/:kind/:id/permanent')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async permanentlyDeleteManagedContent(@Param('kind') kind: string, @Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!['post', 'video'].includes(kind)) throw new BadRequestException('Unsupported content type');
+    const { collection, item } = await this.adminContentRecord(kind, id);
+    const adminName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
+    const reason = String(body?.reason || 'Permanently deleted by FemoSpace Admin').slice(0, 2000);
+    const notification = await this.notifyContentOwner(kind, item, 'permanent_deleted', adminName, reason);
+    const contentObjectId = item._id;
+    const contentId = String(contentObjectId);
+    const comments = this.connection.collection('comments');
+    const reports = this.connection.collection('reports');
+    const relatedComments = await comments.deleteMany(kind === 'post'
+      ? { $or: [{ postId: contentObjectId }, { postId: contentId }, { entityId: contentId }] }
+      : { $or: [{ videoId: contentObjectId }, { videoId: contentId }, { entityId: contentId }] });
+    const relatedReports = await reports.deleteMany({ $or: [
+      { contentId }, { postId: contentId }, { videoId: contentId }, { targetId: contentId }, { entityId: contentId },
+    ] });
+    const removed = await collection.deleteOne({ _id: contentObjectId });
+    if (!removed.deletedCount) throw new NotFoundException('Content was already removed');
+    await this.audit.log({
+      userId: String(item.ownerId || item.creatorId || item.createdBy || item.userId || ''),
+      action: 'ADMIN_CONTENT_PERMANENT_DELETE',
+      category: 'CONTENT_MODERATION',
+      metadata: {
+        contentId, contentKind: kind, adminId: String(req.user?.adminId || req.user?.sub || ''),
+        adminName, reason, deletedAt: new Date().toISOString(),
+        deletedComments: relatedComments.deletedCount, deletedReports: relatedReports.deletedCount,
+      },
+      status: 'SUCCESS',
+    });
+    return { success: true, permanentlyDeleted: true, contentId, notification, deletedComments: relatedComments.deletedCount, deletedReports: relatedReports.deletedCount };
+  }
+
 }
