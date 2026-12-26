@@ -372,9 +372,15 @@ export class CreatorStudioService {
     }
     if (body?.isVip !== undefined) {
       entity.isVip = !!body.isVip;
-      // Admin-granted creator-space VIP is a permanent space badge. Clear any
-      // stale expiry left by an earlier subscription so the badge state is consistent.
-      entity.vipExpiresAt = null;
+      // Every VIP grant, including an Admin grant, is valid for one calendar month.
+      // Removing the badge clears its expiry; re-granting starts a fresh month.
+      if (entity.isVip) {
+        const expiresAt = new Date();
+        expiresAt.setMonth(expiresAt.getMonth() + 1);
+        entity.vipExpiresAt = expiresAt;
+      } else {
+        entity.vipExpiresAt = null;
+      }
       // Badge state is notified separately below.
     }
     if (requestCreatorBadge) {
