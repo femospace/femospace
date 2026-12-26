@@ -714,7 +714,7 @@ export class AdminController {
     const staff:any=await this.staff.findById(id).select('-passwordHash').lean().exec();
     if(!staff) throw new NotFoundException('Personnel record not found');
     if(typeof body.signedBy!=='string'||!body.signedBy.trim()) throw new BadRequestException('Authorized signatory name is required');
-    if(typeof body.signatureDataUrl!=='string'||!/^data:image\\/(png|jpeg);base64,/.test(body.signatureDataUrl)||body.signatureDataUrl.length>500000) throw new BadRequestException('A valid handwritten signature is required');
+    if(typeof body.signatureDataUrl!=='string'||(!body.signatureDataUrl.startsWith('data:image/png;base64,')&&!body.signatureDataUrl.startsWith('data:image/jpeg;base64,'))||body.signatureDataUrl.length>500000) throw new BadRequestException('A valid handwritten signature is required');
     if(typeof body.certificateBody!=='string'||body.certificateBody.trim().length<40||body.certificateBody.length>10000) throw new BadRequestException('Certificate statement is required');
     const counter=await this.connection.collection('system_counters').findOneAndUpdate(
       {_id:'staff_certificate_number'} as any,
