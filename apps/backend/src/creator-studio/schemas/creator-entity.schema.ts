@@ -40,6 +40,7 @@ export class CreatorEntity {
   @Prop({ default: false, index: true }) isVip: boolean;
   @Prop() vipExpiresAt?: Date;
   @Prop({ default: false, index: true }) isCreatorCertified: boolean;
+  @Prop({ default: false, index: true }) creatorBadgeRequested: boolean;
 }
 export const CreatorEntitySchema = SchemaFactory.createForClass(CreatorEntity);
 CreatorEntitySchema.index({ type: 1, ownerId: 1, createdAt: -1 });
