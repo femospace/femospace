@@ -13,6 +13,12 @@ export class CreatorStudioService {
     if (!['page', 'group', 'channel'].includes(type)) throw new BadRequestException('Unsupported creator entity type');
     return type;
   }
+  private async expireCreatorSpaceRestrictions() {
+    await this.entities.updateMany(
+      {status:'restricted',restrictionExpiresAt:{$ne:null,$lte:new Date()}},
+      {$set:{status:'active',restrictionType:null,restrictionReason:'',restrictionStartedAt:null,restrictionExpiresAt:null}},
+    ).exec();
+  }
   private async owned(userId: string, id: string) {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
     const entity = await this.entities.findById(id).exec();
@@ -57,6 +63,7 @@ export class CreatorStudioService {
     return entity;
   }
   async listMine(userId: string, type?: string) {
+    await this.expireCreatorSpaceRestrictions();
     const filter: any = { status: 'active', $or: [{ ownerId: new Types.ObjectId(userId) }, { members: { $elemMatch: { userId: new Types.ObjectId(userId), role: { $in: ['owner', 'admin'] }, status: 'active' } } }] };
     if (type) filter.type = this.normalizeType(type);
     return this.entities.find(filter).sort({ updatedAt: -1 }).lean().exec();
@@ -84,6 +91,7 @@ export class CreatorStudioService {
   }
 
   async listPublic(type: string, page = 1, limit = 20, search = '') {
+    await this.expireCreatorSpaceRestrictions();
     this.normalizeType(type);
     const safePage = Math.max(1, Number(page) || 1), safeLimit = Math.min(50, Math.max(1, Number(limit) || 20));
     const filter: any = { type, status: 'active', visibility: 'public' };
@@ -92,6 +100,7 @@ export class CreatorStudioService {
     return { data, meta: { page:safePage, limit:safeLimit, total, hasMore:safePage*safeLimit<total } };
   }
   async getOne(userId: string, id: string) {
+    await this.expireCreatorSpaceRestrictions();
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
     const entity = await this.entities.findById(id).lean().exec();
     if (!entity || entity.status !== 'active') throw new NotFoundException('Creator space not found');
@@ -227,6 +236,7 @@ export class CreatorStudioService {
   }
   // Super-admin user-management view: include spaces owned, administered or authored by this user.
   async adminEntitiesForUser(userId: string) {
+    await this.expireCreatorSpaceRestrictions();
     if (!Types.ObjectId.isValid(userId)) throw new NotFoundException('User not found');
     const uid = new Types.ObjectId(userId);
     const records: any[] = await this.entities.find({
