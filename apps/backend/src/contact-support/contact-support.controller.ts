@@ -56,7 +56,7 @@ export class ContactSupportController {
 
   private assertAdmin(req: any) {
     const roles = [req.user?.adminRole, req.user?.role, ...(Array.isArray(req.user?.roles) ? req.user.roles : [])].map((x: any) => String(x || '').toUpperCase().replace(/ /g,'_'));
-    if (!roles.some((x: string) => ['SUPER_ADMIN','ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','SUPPORT_AGENT'].includes(x))) {
+    if (!roles.some((x: string) => ['SUPER_ADMIN','ADMIN','MANAGER','MANAGER_1','MANAGER_2','CEO','SUPPORT_AGENT','COMPLAINT_SPECIALIST'].includes(x))) {
       const id = String(req.user?.userId || req.user?.id || req.user?.sub || '');
       if (!req.user?.isAdmin && !req.user?.isStaff && !['femospace-super-admin'].includes(id)) throw new ForbiddenException('Administrator access required');
     }
