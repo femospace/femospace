@@ -721,7 +721,8 @@ export class AdminController {
       {$inc:{value:1},$setOnInsert:{createdAt:new Date()}} as any,
       {upsert:true,returnDocument:'after'} as any
     );
-    const serial=Number((counter as any)?.value?.value||1);
+    const counterDoc=(counter as any)?.value?._id?(counter as any).value:counter;
+    const serial=Number((counterDoc as any)?.value||1);
     const certificateNumber='FSC-'+new Date().getFullYear()+'-'+String(serial).padStart(6,'0');
     const issuedAt=new Date();
     const actor=req.user?.adminId||req.user?.userId||req.user?.sub||'SUPER_ADMIN';
