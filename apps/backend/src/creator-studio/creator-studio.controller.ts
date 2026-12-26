@@ -33,6 +33,13 @@ export class CreatorStudioController {
 
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @Patch('admin/entities/:id')
+  adminUpdateEntity(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.service.adminUpdateEntity(id, body, req.user);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
   @Patch('admin/entities/:id/status')
   adminSetEntityStatus(@Req() req: any, @Param('id') id: string, @Body() body: any) {
     return this.service.adminSetEntityStatus(id, String(body?.action || ''), String(body?.reason || ''), req.user, Number(body?.durationDays) || undefined, Number(body?.durationMonths) || undefined);
