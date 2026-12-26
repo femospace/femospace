@@ -357,12 +357,12 @@ export class CreatorStudioService {
     if (!entity) throw new NotFoundException('Creator space not found');
     const now = new Date();
     if (action === 'delete') {
-      entity.status = 'deleted';
-      entity.restrictionType = null;
-      entity.restrictionReason = '';
-      entity.restrictionStartedAt = null;
-      entity.restrictionExpiresAt = null;
-    } else if (action === 'restore') {
+      const snapshot = entity.toObject();
+      await this.notifyCreatorSpaceAdmins(snapshot, admin, 'Creator space permanently deleted', 'A FemoSpace Admin permanently deleted the ' + entity.type + ' "' + entity.name + '".');
+      await this.entities.deleteOne({_id:entity._id}).exec();
+      return { success:true, deleted:true };
+    }
+    if (action === 'restore') {
       entity.status = 'active';
       entity.restrictionType = null;
       entity.restrictionReason = '';
@@ -373,15 +373,23 @@ export class CreatorStudioService {
       entity.restrictionType = action;
       entity.restrictionReason = String(reason || '').trim().slice(0, 1000);
       entity.restrictionStartedAt = now;
-      entity.restrictionExpiresAt = null;
+      if (action === 'block') {
+        const days = Math.min(60, Math.max(1, Math.floor(Number(durationDays) || 1)));
+        entity.restrictionExpiresAt = new Date(now.getTime() + days * 86400000);
+      } else {
+        const months = Math.min(60, Math.max(1, Math.floor(Number(durationMonths) || 1)));
+        entity.restrictionExpiresAt = new Date(new Date(now).setMonth(now.getMonth() + months));
+      }
     }
     entity.adminModerationHistory = [...(entity.adminModerationHistory || []), {
       action, reason: String(reason || '').trim().slice(0, 1000),
-      adminId: String(admin?.adminId || admin?.sub || admin?.id || ''),
+      adminId: String(admin?.sub || admin?.id || admin?.userId || admin?.adminId || ''),
       adminName: [admin?.firstName, admin?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin',
       createdAt: now,
     }];
     await entity.save();
+    const durationText = action === 'block' ? ' for ' + Math.min(60,Math.max(1,Math.floor(Number(durationDays)||1))) + ' days' : action === 'suspend' ? ' for ' + Math.min(60,Math.max(1,Math.floor(Number(durationMonths)||1))) + ' months' : '';
+    await this.notifyCreatorSpaceAdmins(entity, admin, 'Creator space ' + action, 'A FemoSpace Admin ' + action + 'ed the ' + entity.type + ' "' + entity.name + '"' + durationText + '. Reason: ' + (reason || 'Not provided'));
     return { success: true, entity: await this.adminEntityDetails(id) };
   }
 
