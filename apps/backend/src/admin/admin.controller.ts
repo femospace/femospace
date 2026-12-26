@@ -730,7 +730,19 @@ export class AdminController {
       certificateNumber,staffId:id,employeeSnapshot:staff,certificateBody:body.certificateBody.trim(),
       issuedAt,signedBy:body.signedBy.trim(),signatureDataUrl:body.signatureDataUrl,status:'ISSUED'
     });
-    await this.audit.log({userId:String(actor),action:'STAFF_SERVICE_CERTIFICATE_ISSUED',category:'PERSONNEL',metadata:{certificateNumber,staffId:id,serviceNumber:staff.serviceNumber,signedBy:body.signedBy.trim()},status:'SUCCESS'});
+    // Certificate issuance must not fail after the certificate has been durably saved.
+    // Super-admin identities may be non-ObjectId strings; AuditLog.userId is an ObjectId.
+    try {
+      await this.audit.log({
+        ...(Types.ObjectId.isValid(String(actor)) ? { userId: String(actor) } : {}),
+        action:'STAFF_SERVICE_CERTIFICATE_ISSUED',
+        category:'PERSONNEL',
+        metadata:{certificateNumber,staffId:id,serviceNumber:staff.serviceNumber,signedBy:body.signedBy.trim(),actorAdminId:String(actor)},
+        status:'SUCCESS'
+      });
+    } catch (auditError) {
+      console.error('Certificate issued successfully, but audit logging failed:', auditError);
+    }
     return {success:true,source:'mongodb',certificate};
   }
 
