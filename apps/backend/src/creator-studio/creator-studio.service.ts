@@ -2,13 +2,12 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CreatorEntity, CreatorEntityDocument } from './schemas/creator-entity.schema';
-import { User, UserDocument } from '../users/schemas/user.schema';
 import { CreatorStudioNotification, CreatorStudioNotificationDocument, CreatorStudioSettings, CreatorStudioSettingsDocument } from './schemas/creator-studio-preferences.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class CreatorStudioService {
-  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, @InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>, @InjectModel(CreatorStudioSettings.name) private settings: Model<CreatorStudioSettingsDocument>, private notificationsService: NotificationsService) {}
+  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>, @InjectModel(CreatorStudioSettings.name) private settings: Model<CreatorStudioSettingsDocument>, private notificationsService: NotificationsService) {}
 
   private normalizeType(type: string) {
     if (!['page', 'group', 'channel'].includes(type)) throw new BadRequestException('Unsupported creator entity type');
@@ -231,7 +230,7 @@ export class CreatorStudioService {
     if (!Types.ObjectId.isValid(userId)) throw new NotFoundException('User not found');
     const uid = new Types.ObjectId(userId);
     const records: any[] = await this.entities.find({
-      $or: [{ ownerId: uid }, { 'members.userId': uid }, { 'authorInvites.userId': uid }],
+      $or: [{ ownerId: uid }, { members: { $elemMatch: { userId: uid, role: { $in: ['owner','admin','moderator','author'] } } } }, { 'authorInvites.userId': uid }],
     })
       .populate('ownerId', 'username email femoMail femoId profile roles')
       .populate('members.userId', 'username email femoMail femoId profile roles')
