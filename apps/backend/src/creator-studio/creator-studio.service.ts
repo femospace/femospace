@@ -317,7 +317,7 @@ export class CreatorStudioService {
       } else if (key === 'location') value = String(value || '').trim().slice(0,160);
       else if (key === 'avatarUrl' || key === 'coverUrl') {
         value = String(value || '').trim();
-        if (value && !/^https?:\\/\\//i.test(value)) throw new BadRequestException(key + ' must be an HTTP or HTTPS image URL');
+        if (value) { let parsed: URL; try { parsed = new URL(value); } catch { throw new BadRequestException(key + ' must be a valid HTTP or HTTPS image URL'); } if (!['http:','https:'].includes(parsed.protocol)) throw new BadRequestException(key + ' must be an HTTP or HTTPS image URL'); }
       } else if (key === 'visibility') {
         value = String(value);
         if (!['public','private','hidden'].includes(value)) throw new BadRequestException('Invalid visibility');
