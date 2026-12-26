@@ -276,8 +276,8 @@ export class CreatorStudioService {
     };
   }
 
-  private async notifyCreatorSpaceAdmins(entity: any, admin: any, title: string, message: string) {
-    const ids = new Set<string>();
+  private async notifyCreatorSpaceAdmins(entity: any, admin: any, title: string, message: string, extraRecipients: string[] = []) {
+    const ids = new Set<string>(extraRecipients);
     if (entity.ownerId) ids.add(String(entity.ownerId));
     for (const member of entity.members || []) {
       if (['owner','admin','moderator','author'].includes(member.role)) ids.add(String(member.userId));
@@ -301,6 +301,7 @@ export class CreatorStudioService {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
     const entity: any = await this.entities.findById(id).exec();
     if (!entity) throw new NotFoundException('Creator space not found');
+    const previousRecipients = [String(entity.ownerId), ...(entity.members||[]).filter((m:any)=>['owner','admin','moderator','author'].includes(m.role)).map((m:any)=>String(m.userId))];
     const allowed = ['name','bio','location','avatarUrl','coverUrl','visibility','description','categories','targetCountries'];
     const changed: string[] = [];
     for (const key of allowed) {
@@ -355,7 +356,7 @@ export class CreatorStudioService {
       const actor = [admin?.firstName,admin?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
       const title = 'Creator space updated by Admin';
       const message = actor + ' updated ' + entity.type + ' "' + entity.name + '". Changed: ' + [...new Set(changed)].join(', ') + '.';
-      await this.notifyCreatorSpaceAdmins(entity, admin, title, message);
+      await this.notifyCreatorSpaceAdmins(entity, admin, title, message, previousRecipients);
     }
     return {success:true, changed:[...new Set(changed)], entity:await this.adminEntityDetails(id)};
   }
