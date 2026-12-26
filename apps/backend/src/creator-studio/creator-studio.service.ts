@@ -372,6 +372,9 @@ export class CreatorStudioService {
     }
     if (body?.isVip !== undefined) {
       entity.isVip = !!body.isVip;
+      // Admin-granted creator-space VIP is a permanent space badge. Clear any
+      // stale expiry left by an earlier subscription so the badge state is consistent.
+      entity.vipExpiresAt = null;
       // Badge state is notified separately below.
     }
     if (requestCreatorBadge) {
