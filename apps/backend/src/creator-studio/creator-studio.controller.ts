@@ -21,6 +21,22 @@ export class CreatorStudioController {
   @Roles('admin')
   @Get('admin/entities')
   adminEntities(@Query('type') type?: string) { return this.service.listAllForAdmin(type); }
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Get('admin/users/:userId/entities')
+  adminUserEntities(@Param('userId') userId: string) { return this.service.adminEntitiesForUser(userId); }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Get('admin/entities/:id')
+  adminEntityDetails(@Param('id') id: string) { return this.service.adminEntityDetails(id); }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Patch('admin/entities/:id/status')
+  adminSetEntityStatus(@Req() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.service.adminSetEntityStatus(id, String(body?.action || ''), String(body?.reason || ''), req.user);
+  }
 
   @Get('author-invites') authorInvites(@Req() req:any) { return this.service.myAuthorInvites(this.userId(req)); }
   @Post('entity/:id/author-invite-response') authorInviteResponse(@Req() req:any,@Param('id') id:string,@Body('decision') decision:string) { return this.service.respondToAuthorInvite(this.userId(req),id,decision); }
