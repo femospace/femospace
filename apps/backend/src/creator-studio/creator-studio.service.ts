@@ -340,7 +340,8 @@ export class CreatorStudioService {
       if (ids.some(v=>!found.has(v))) throw new BadRequestException('One or more selected admins/authors do not exist');
       const previousOwner = String(entity.ownerId);
       const oldMembers = entity.members || [];
-      const nextMembers: any[] = [];
+      const nextMembers: any[] = oldMembers.filter((m:any)=>!['owner','admin','moderator','author'].includes(m.role) && !ids.includes(String(m.userId))).map((m:any)=>({userId:m.userId,role:m.role,status:m.status,joinedAt:m.joinedAt}));
+      if (previousOwner !== ownerId && !ids.includes(previousOwner)) nextMembers.push({userId:new Types.ObjectId(previousOwner),role:'member',status:'active',joinedAt:new Date()});
       for (const uid of ids) {
         const old = oldMembers.find((m:any)=>String(m.userId)===uid);
         const role = uid===ownerId ? 'owner' : adminIds.includes(uid) ? 'admin' : 'author';
