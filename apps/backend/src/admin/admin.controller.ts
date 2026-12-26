@@ -1378,7 +1378,7 @@ export class AdminController {
     }
     await collection.updateOne({ _id: item._id }, { $set: update });
     await this.audit.log({ userId: String(item.ownerId || item.creatorId || ''), action: 'ADMIN_CONTENT_' + action.toUpperCase(), category: 'CONTENT_MODERATION', metadata: { contentId: id, contentKind: kind, adminId: String(req.user?.adminId || req.user?.sub || ''), adminName: update.moderationByName, reason: update.moderationNote, moderatedAt: now.toISOString() }, status: 'SUCCESS' });
-    const notificationAction = action === 'hide' ? 'hidden' : action === 'delete' ? 'deleted' : action === 'restore' || action === 'publish' ? 'restored' : null;
+    const notificationAction: 'hidden' | 'deleted' | 'restored' | null = action === 'hide' ? 'hidden' : action === 'delete' ? 'deleted' : action === 'restore' || action === 'publish' ? 'restored' : null;
     const notification = notificationAction ? await this.notifyContentOwner(kind, item, notificationAction, update.moderationByName, update.moderationNote) : { sent: false, reason: 'No user notification for this action' };
     return { success: true, action, notification, item: await this.adminContentEnrich(kind, { ...item, ...update }) };
   }
