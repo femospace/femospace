@@ -1183,4 +1183,137 @@ export class AdminController {
     }
     return { success: true, chatId, chatMessageId, notificationId, sentChat: !!sendChat, sentNotification: !!sendNotification };
   }
+
+
+  // Real Content Management: reads and mutates the same MongoDB collections used by the platform.
+  private async adminContentRecord(kind: string, id: string) {
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid content ID');
+    const collection = this.connection.collection(kind === 'video' ? 'videos' : 'posts');
+    const item: any = await collection.findOne({ _id: new Types.ObjectId(id) });
+    if (!item) throw new NotFoundException('Content not found');
+    return { collection, item };
+  }
+
+  private async adminContentEnrich(kind: string, item: any) {
+    const users = this.connection.collection('users');
+    const entities = this.connection.collection('creatorentities');
+    const ownerId = String(item.ownerId || item.creatorId || '');
+    const entityType = String(item.ownerType || item.creatorEntity?.type || 'user').toLowerCase();
+    let entity: any = item.creatorEntity || null;
+    let authorId = String(item.creatorId || (entityType === 'user' ? ownerId : item.createdBy || item.userId || ''));
+    if (entityType !== 'user' && ownerId && Types.ObjectId.isValid(ownerId)) {
+      const found: any = await entities.findOne({ _id: new Types.ObjectId(ownerId) });
+      if (found) {
+        entity = { id: String(found._id), type: found.type || entityType, name: found.name, slug: found.slug, avatarUrl: found.avatarUrl, coverUrl: found.coverUrl, ownerId: String(found.ownerId || '') };
+        authorId = String(found.ownerId || authorId);
+      }
+    }
+    let author: any = null;
+    if (authorId && Types.ObjectId.isValid(authorId)) {
+      author = await users.findOne({ _id: new Types.ObjectId(authorId) }, { projection: { username: 1, email: 1, femoMail: 1, femoId: 1, profile: 1 } });
+    }
+    const id = String(item._id);
+    const reportCollection = this.connection.collection('reports');
+    const reportCount = await reportCollection.countDocuments({ $or: [{ contentId: id }, { postId: id }, { videoId: id }, { targetId: id }, { entityId: id }] }).catch(() => 0);
+    const commentsCount = kind === 'post'
+      ? Number(item.stats?.comments || await this.connection.collection('comments').countDocuments({ postId: item._id }).catch(() => 0))
+      : Number(item.metrics?.comments || await this.connection.collection('comments').countDocuments({ videoId: item._id }).catch(() => 0));
+    const stats = kind === 'video'
+      ? { likes: Number(item.metrics?.likes ?? item.likes?.length ?? 0), comments: commentsCount, shares: Number(item.metrics?.shares || 0), saves: Number(item.metrics?.saves ?? item.savedBy?.length ?? 0), views: Number(item.metrics?.views || 0) }
+      : { likes: Number(item.stats?.likes || 0), comments: commentsCount, shares: Number(item.stats?.shares || 0), saves: Number(item.stats?.saves ?? item.savedBy?.length ?? 0), views: Number(item.stats?.views || 0) };
+    return {
+      ...item, _id: id, contentKind: kind, entity, author: author ? {
+        id: String(author._id), username: author.username, email: author.email, femoMail: author.femoMail, femoId: author.femoId,
+        name: [author.profile?.firstName, author.profile?.lastName].filter(Boolean).join(' ') || author.username,
+        avatarUrl: author.profile?.avatarUrl || author.avatarUrl || null,
+      } : null,
+      stats, reports: reportCount,
+      createdAt: item.createdAt || item._id.getTimestamp?.() || null,
+      moderationStatus: item.moderationStatus || (item.status === 'deleted' ? 'deleted' : item.isHidden ? 'hidden' : 'visible'),
+    };
+  }
+
+  @Get('content')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async listManagedContent(@Query('q') q = '', @Query('type') type = 'all', @Query('ownerType') ownerType = 'all', @Query('status') status = 'all', @Query('page') pageValue = '1', @Query('limit') limitValue = '30') {
+    const page = Math.max(1, Number.parseInt(pageValue, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(limitValue, 10) || 30));
+    const skip = (page - 1) * limit;
+    const query = String(q || '').trim();
+    const regex = query ? new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+    const kinds = type === 'post' ? ['post'] : type === 'video' || type === 'reel' || type === 'live' ? ['video'] : ['post', 'video'];
+    const results: any[] = [];
+    for (const kind of kinds) {
+      const collection = this.connection.collection(kind === 'video' ? 'videos' : 'posts');
+      const filter: any = {};
+      if (ownerType !== 'all') filter.ownerType = ownerType;
+      if (status === 'hidden') filter.$or = [{ isHidden: true }, { moderationStatus: 'hidden' }];
+      else if (status === 'deleted') filter.$or = [{ status: 'deleted' }, { moderationStatus: 'deleted' }];
+      else if (status === 'visible') filter.$and = [{ isHidden: { $ne: true } }, { moderationStatus: { $ne: 'hidden' } }, { status: { $ne: 'deleted' } }];
+      if (kind === 'video') {
+        if (type === 'reel' || type === 'live') filter.type = type;
+        else if (type === 'video') filter.type = { $in: ['video', 'live'] };
+      } else if (type === 'reel' || type === 'live') continue;
+      if (regex) filter.$and = [...(filter.$and || []), { $or: [{ title: regex }, { description: regex }, { content: regex }, { creatorId: regex }, { ownerId: regex }, { hashtags: regex }, { tags: regex }] }];
+      const docs = await collection.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).toArray();
+      for (const doc of docs) results.push(await this.adminContentEnrich(kind, doc));
+    }
+    results.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    return { source: 'mongodb', items: results.slice(0, limit), page, limit, total: results.length, generatedAt: new Date().toISOString() };
+  }
+
+  @Get('content/:kind/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async getManagedContent(@Param('kind') kind: string, @Param('id') id: string) {
+    if (!['post', 'video'].includes(kind)) throw new BadRequestException('Unsupported content type');
+    const { item } = await this.adminContentRecord(kind, id);
+    return { source: 'mongodb', item: await this.adminContentEnrich(kind, item) };
+  }
+
+  @Patch('content/:kind/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async updateManagedContent(@Param('kind') kind: string, @Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!['post', 'video'].includes(kind)) throw new BadRequestException('Unsupported content type');
+    const { collection, item } = await this.adminContentRecord(kind, id);
+    const allowed = kind === 'video'
+      ? ['title', 'description', 'url', 'thumbnailUrl', 'visibility', 'tags', 'duration']
+      : ['content', 'visibility', 'hashtags', 'location', 'media', 'contentSafetyLevel'];
+    const set: any = {};
+    for (const key of allowed) if (body[key] !== undefined) set[key] = body[key];
+    if (!Object.keys(set).length) throw new BadRequestException('No editable content fields supplied');
+    if (set.visibility && !['public', 'followers', 'friends', 'members', 'subscribers', 'private', 'custom'].includes(set.visibility)) throw new BadRequestException('Invalid visibility');
+    if (set.content !== undefined && (typeof set.content !== 'string' || set.content.length > 10000)) throw new BadRequestException('Post text must be 10,000 characters or fewer');
+    if (set.title !== undefined && (typeof set.title !== 'string' || set.title.length > 300)) throw new BadRequestException('Title must be 300 characters or fewer');
+    if (set.description !== undefined && (typeof set.description !== 'string' || set.description.length > 10000)) throw new BadRequestException('Description must be 10,000 characters or fewer');
+    set.updatedAt = new Date();
+    await collection.updateOne({ _id: item._id }, { $set: set });
+    const adminName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
+    await this.audit.log({ userId: String(item.ownerId || item.creatorId || ''), action: 'ADMIN_CONTENT_UPDATED', category: 'CONTENT_MODERATION', metadata: { contentId: id, contentKind: kind, adminId: String(req.user?.adminId || req.user?.sub || ''), adminName, changedFields: Object.keys(set), changedAt: new Date().toISOString() }, status: 'SUCCESS' });
+    return { success: true, source: 'mongodb', item: await this.adminContentEnrich(kind, { ...item, ...set }) };
+  }
+
+  @Patch('content/:kind/:id/moderation')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin')
+  async moderateManagedContent(@Param('kind') kind: string, @Param('id') id: string, @Req() req: any, @Body() body: any) {
+    if (!['post', 'video'].includes(kind)) throw new BadRequestException('Unsupported content type');
+    const action = String(body.action || '').toLowerCase();
+    if (!['hide', 'restore', 'delete', 'publish', 'archive'].includes(action)) throw new BadRequestException('Invalid moderation action');
+    const { collection, item } = await this.adminContentRecord(kind, id);
+    const now = new Date();
+    const update: any = { updatedAt: now, moderationStatus: action === 'hide' ? 'hidden' : action === 'delete' ? 'deleted' : action === 'archive' ? 'archived' : 'visible', moderationNote: String(body.reason || '').slice(0, 2000), moderationBy: String(req.user?.adminId || req.user?.sub || 'admin'), moderationByName: [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin', moderatedAt: now };
+    if (kind === 'post') {
+      if (action === 'delete') update.status = 'deleted';
+      if (action === 'archive') update.status = 'archived';
+      if (action === 'publish') update.status = 'published';
+    } else {
+      update.isHidden = action === 'hide' || action === 'delete' || action === 'archive';
+    }
+    await collection.updateOne({ _id: item._id }, { $set: update });
+    await this.audit.log({ userId: String(item.ownerId || item.creatorId || ''), action: 'ADMIN_CONTENT_' + action.toUpperCase(), category: 'CONTENT_MODERATION', metadata: { contentId: id, contentKind: kind, adminId: String(req.user?.adminId || req.user?.sub || ''), adminName: update.moderationByName, reason: update.moderationNote, moderatedAt: now.toISOString() }, status: 'SUCCESS' });
+    return { success: true, action, item: await this.adminContentEnrich(kind, { ...item, ...update }) };
+  }
 }
