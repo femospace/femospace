@@ -26,6 +26,7 @@ export class AdminStaff {
   @Prop({ default: '' }) skills?: string;
   @Prop({ default: '' }) notes?: string;
   @Prop({ default: null }) hiredAt?: Date;
+  @Prop({ type: [Object], default: [] }) employmentHistory?: Array<{ role?: string; department?: string; jobTitle?: string; startDate?: Date; endDate?: Date }>;
   @Prop({ default: null }) lastLoginAt?: Date;
 }
 export const AdminStaffSchema = SchemaFactory.createForClass(AdminStaff);
