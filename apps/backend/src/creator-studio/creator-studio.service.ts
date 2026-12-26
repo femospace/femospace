@@ -334,7 +334,7 @@ export class CreatorStudioService {
         if (!['public','private','hidden'].includes(value)) throw new BadRequestException('Invalid visibility');
       } else if (key === 'categories' || key === 'targetCountries') {
         if (!Array.isArray(value)) throw new BadRequestException('Invalid ' + key);
-        value = [...new Set(value.map((v:any)=>String(v).trim()).filter(Boolean))].slice(0,key==='categories'?20:30);
+        value = [...new Set(value.map((v:any)=>String(v).trim()).filter(Boolean))].slice(0,key==='categories'?20:300);
       }
       const before = JSON.stringify((entity as any)[key] ?? null);
       if (before !== JSON.stringify(value)) changed.push(key);
