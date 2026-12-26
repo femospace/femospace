@@ -17,6 +17,7 @@ import { KYCProfile, KYCProfileDocument } from '../kyc/schemas/kyc-profile.schem
 import { KYCDocument, KYCDocumentDocument } from '../kyc/schemas/kyc-document.schema';
 import { VerificationRequest, VerificationRequestDocument } from './schemas/verification-request.schema';
 import { Notification, NotificationDocument } from '../notifications/schemas/notification.schema';
+import { StaffCertificate, StaffCertificateDocument } from './schemas/staff-certificate.schema';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -33,6 +34,7 @@ export class AdminController {
     @InjectModel(AdminTask.name) private readonly tasks: Model<AdminTaskDocument>,
     @InjectModel(VerificationRequest.name) private readonly verificationRequests: Model<any>,
     @InjectModel(Notification.name) private readonly notifications: Model<NotificationDocument>,
+    @InjectModel(StaffCertificate.name) private readonly staffCertificates: Model<StaffCertificateDocument>,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     @InjectConnection() private readonly connection: Connection,
@@ -658,7 +660,8 @@ export class AdminController {
     const serviceNumber = await this.nextServiceNumber();
     const details = { ...body, serviceNumber };
     delete details.secretKey;
-    const created=await this.staff.create({...details,passwordHash:await argon2.hash(secretKey),status:'ACTIVE',hiredAt:body.hiredAt?new Date(body.hiredAt):new Date()});
+    const hiredAt=body.hiredAt?new Date(body.hiredAt):new Date();
+    const created=await this.staff.create({...details,passwordHash:await argon2.hash(secretKey),status:'ACTIVE',hiredAt,employmentHistory:[{role:body.role,department:body.department||'',jobTitle:body.jobTitle||'',startDate:hiredAt}]});
     const out=created.toObject();delete (out as any).passwordHash;
     return { ...out, generatedCredentials: { serviceNumber, secretKey } };
   }
@@ -668,9 +671,67 @@ export class AdminController {
   async updatePersonnel(@Param('id') id:string,@Body() body:any){
     const fields=['firstName','lastName','email','phone','avatarUrl','role','status','department','jobTitle','address','dateOfBirth','gender','nationalId','emergencyContactName','emergencyContactPhone','education','experience','skills','notes','hiredAt'];
     const update:any={};for(const key of fields)if(body[key]!==undefined)update[key]=body[key];
+    const existing=await this.staff.findById(id).exec();
+    if(!existing)throw new NotFoundException('Personnel record not found');
+    const changedEmployment=['role','department','jobTitle'].some(key=>body[key]!==undefined&&String(body[key]||'')!==String((existing as any)[key]||''));
+    if(changedEmployment){
+      const history=[...((existing as any).employmentHistory||[])];
+      if(history.length)history[history.length-1]={...history[history.length-1],endDate:new Date()};
+      history.push({role:body.role??existing.role,department:body.department??existing.department??'',jobTitle:body.jobTitle??existing.jobTitle??'',startDate:new Date()});
+      update.employmentHistory=history;
+    }
     if(body.secretKey){if(body.secretKey.length<12)throw new BadRequestException('Password must contain at least 12 characters');update.passwordHash=await argon2.hash(body.secretKey);}
     const item=await this.staff.findByIdAndUpdate(id,{$set:update},{new:true,runValidators:true}).select('-passwordHash').lean().exec();
     if(!item)throw new NotFoundException('Personnel record not found');return item;
+  }
+
+
+  @Get('personnel/:id/certificate-preview')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async personnelCertificatePreview(@Param('id') id:string) {
+    if(!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid personnel record');
+    const staff:any=await this.staff.findById(id).select('-passwordHash').lean().exec();
+    if(!staff) throw new NotFoundException('Personnel record not found');
+    const history=Array.isArray(staff.employmentHistory)?staff.employmentHistory:[];
+    const now=new Date();
+    const hiredAt=staff.hiredAt?new Date(staff.hiredAt):null;
+    const yearsOfService=hiredAt?Math.max(0,(now.getTime()-hiredAt.getTime())/(365.2425*86400000)):null;
+    return {source:'mongodb',employee:{...staff,employmentHistory:history},generatedAt:now,totalServiceDays:hiredAt?Math.max(0,Math.floor((now.getTime()-hiredAt.getTime())/86400000)):null,totalServiceYears:yearsOfService};
+  }
+
+  @Get('personnel/:id/certificates')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async listPersonnelCertificates(@Param('id') id:string) {
+    if(!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid personnel record');
+    const items=await this.staffCertificates.find({staffId:id}).sort({issuedAt:-1}).lean().exec();
+    return {source:'mongodb',items,total:items.length};
+  }
+
+  @Post('personnel/:id/certificates/issue')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async issuePersonnelCertificate(@Param('id') id:string,@Body() body:any,@Req() req:any) {
+    if(!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid personnel record');
+    const staff:any=await this.staff.findById(id).select('-passwordHash').lean().exec();
+    if(!staff) throw new NotFoundException('Personnel record not found');
+    if(typeof body.signedBy!=='string'||!body.signedBy.trim()) throw new BadRequestException('Authorized signatory name is required');
+    if(typeof body.signatureDataUrl!=='string'||!/^data:image\\/(png|jpeg);base64,/.test(body.signatureDataUrl)||body.signatureDataUrl.length>500000) throw new BadRequestException('A valid handwritten signature is required');
+    if(typeof body.certificateBody!=='string'||body.certificateBody.trim().length<40||body.certificateBody.length>10000) throw new BadRequestException('Certificate statement is required');
+    const counter=await this.connection.collection('system_counters').findOneAndUpdate(
+      {_id:'staff_certificate_number'} as any,
+      {$inc:{value:1},$setOnInsert:{createdAt:new Date()}} as any,
+      {upsert:true,returnDocument:'after'} as any
+    );
+    const counterDoc=(counter as any)?.value?._id?(counter as any).value:counter;
+    const serial=Number((counterDoc as any)?.value||1);
+    const certificateNumber='FSC-'+new Date().getFullYear()+'-'+String(serial).padStart(6,'0');
+    const issuedAt=new Date();
+    const actor=req.user?.adminId||req.user?.userId||req.user?.sub||'SUPER_ADMIN';
+    const certificate=await this.staffCertificates.create({
+      certificateNumber,staffId:id,employeeSnapshot:staff,certificateBody:body.certificateBody.trim(),
+      issuedAt,signedBy:body.signedBy.trim(),signatureDataUrl:body.signatureDataUrl,status:'ISSUED'
+    });
+    await this.audit.log({userId:String(actor),action:'STAFF_SERVICE_CERTIFICATE_ISSUED',category:'PERSONNEL',metadata:{certificateNumber,staffId:id,serviceNumber:staff.serviceNumber,signedBy:body.signedBy.trim()},status:'SUCCESS'});
+    return {success:true,source:'mongodb',certificate};
   }
 
   @Get('admin-list')
