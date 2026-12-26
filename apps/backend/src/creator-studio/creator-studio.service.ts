@@ -2,12 +2,13 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { CreatorEntity, CreatorEntityDocument } from './schemas/creator-entity.schema';
+import { User, UserDocument } from '../users/schemas/user.schema';
 import { CreatorStudioNotification, CreatorStudioNotificationDocument, CreatorStudioSettings, CreatorStudioSettingsDocument } from './schemas/creator-studio-preferences.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class CreatorStudioService {
-  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>, @InjectModel(CreatorStudioSettings.name) private settings: Model<CreatorStudioSettingsDocument>, private notificationsService: NotificationsService) {}
+  constructor(@InjectModel(CreatorEntity.name) private entities: Model<CreatorEntityDocument>, @InjectModel(User.name) private users: Model<UserDocument>, @InjectModel(CreatorStudioNotification.name) private creatorNotifications: Model<CreatorStudioNotificationDocument>, @InjectModel(CreatorStudioSettings.name) private settings: Model<CreatorStudioSettingsDocument>, private notificationsService: NotificationsService) {}
 
   private normalizeType(type: string) {
     if (!['page', 'group', 'channel'].includes(type)) throw new BadRequestException('Unsupported creator entity type');
@@ -225,4 +226,80 @@ export class CreatorStudioService {
     if(!member||member.role==='owner') throw new NotFoundException('Member not found');
     member.status=status; await entity.save(); return {success:true};
   }
+  // Super-admin user-management view: include spaces owned, administered or authored by this user.
+  async adminEntitiesForUser(userId: string) {
+    if (!Types.ObjectId.isValid(userId)) throw new NotFoundException('User not found');
+    const uid = new Types.ObjectId(userId);
+    const records: any[] = await this.entities.find({
+      $or: [{ ownerId: uid }, { 'members.userId': uid }, { 'authorInvites.userId': uid }],
+    })
+      .populate('ownerId', 'username email femoMail femoId profile roles')
+      .populate('members.userId', 'username email femoMail femoId profile roles')
+      .populate('authorInvites.userId', 'username email femoMail femoId profile roles')
+      .sort({ createdAt: -1 }).lean().exec();
+    return records.map((entity: any) => ({
+      ...entity,
+      primaryAdmin: entity.ownerId || null,
+      admins: (entity.members || []).filter((m: any) => ['owner','admin','moderator'].includes(m.role)),
+      authors: (entity.members || []).filter((m: any) => m.role === 'author'),
+      userRelationship: String(entity.ownerId?._id || entity.ownerId) === userId ? 'owner'
+        : (entity.members || []).some((m: any) => String(m.userId?._id || m.userId) === userId && ['admin','moderator'].includes(m.role)) ? 'admin'
+        : (entity.members || []).some((m: any) => String(m.userId?._id || m.userId) === userId && m.role === 'author') ? 'author'
+        : 'invited author',
+    }));
+  }
+
+  async adminEntityDetails(id: string) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
+    const entity: any = await this.entities.findById(id)
+      .populate('ownerId', 'username email femoMail femoId profile roles createdAt')
+      .populate('members.userId', 'username email femoMail femoId profile roles createdAt')
+      .populate('authorInvites.userId', 'username email femoMail femoId profile roles createdAt')
+      .lean().exec();
+    if (!entity) throw new NotFoundException('Creator space not found');
+    return {
+      ...entity,
+      primaryAdmin: entity.ownerId || null,
+      admins: (entity.members || []).filter((m: any) => ['owner','admin','moderator'].includes(m.role)),
+      authors: (entity.members || []).filter((m: any) => m.role === 'author'),
+      activeMembers: (entity.members || []).filter((m: any) => m.status === 'active').length,
+      pendingMembers: (entity.members || []).filter((m: any) => m.status === 'pending').length,
+    };
+  }
+
+  async adminSetEntityStatus(id: string, action: string, reason: string, admin: any) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
+    if (!['block','suspend','restore','delete'].includes(action)) throw new BadRequestException('Unsupported creator-space action');
+    const entity: any = await this.entities.findById(id).exec();
+    if (!entity) throw new NotFoundException('Creator space not found');
+    const now = new Date();
+    if (action === 'delete') {
+      entity.status = 'deleted';
+      entity.restrictionType = null;
+      entity.restrictionReason = '';
+      entity.restrictionStartedAt = null;
+      entity.restrictionExpiresAt = null;
+    } else if (action === 'restore') {
+      entity.status = 'active';
+      entity.restrictionType = null;
+      entity.restrictionReason = '';
+      entity.restrictionStartedAt = null;
+      entity.restrictionExpiresAt = null;
+    } else {
+      entity.status = 'restricted';
+      entity.restrictionType = action;
+      entity.restrictionReason = String(reason || '').trim().slice(0, 1000);
+      entity.restrictionStartedAt = now;
+      entity.restrictionExpiresAt = null;
+    }
+    entity.adminModerationHistory = [...(entity.adminModerationHistory || []), {
+      action, reason: String(reason || '').trim().slice(0, 1000),
+      adminId: String(admin?.adminId || admin?.sub || admin?.id || ''),
+      adminName: [admin?.firstName, admin?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin',
+      createdAt: now,
+    }];
+    await entity.save();
+    return { success: true, entity: await this.adminEntityDetails(id) };
+  }
+
 }
