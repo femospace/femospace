@@ -12,7 +12,7 @@ export class ContactSupportRequest {
   @Prop({ trim: true, lowercase: true, default: '' }) femoMail?: string;
   @Prop({ required: true }) category: string;
   @Prop({ required: true }) subcategory: string;
-  @Prop({ required: true, maxlength: 15000 }) message: string;
+  @Prop({ required: true, maxlength: 30000 }) message: string;
   @Prop({ type: Types.ObjectId, ref: 'User', default: null, index: true }) userId?: Types.ObjectId | null;
   @Prop({ enum: ['new', 'accepted', 'in_progress', 'answered', 'resolved'], default: 'new', index: true }) status: string;
   @Prop({ type: Types.ObjectId, ref: 'User', default: null }) assignedAdminId?: Types.ObjectId | null;
