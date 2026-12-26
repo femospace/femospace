@@ -128,7 +128,7 @@ export class VideosService {
             const creator = Types.ObjectId.isValid(creatorId) ? await this.usersService.findById(creatorId) : null;
             const profile: any = (creator as any)?.profile || {};
             const ownerEntity = video.ownerId && Types.ObjectId.isValid(String(video.ownerId))
-                ? await this.creatorEntityModel.findById(video.ownerId).select('isCreatorCertified name slug avatarUrl').lean().exec()
+                ? await this.creatorEntityModel.findById(video.ownerId).select('isVip vipExpiresAt isCreatorCertified name slug avatarUrl').lean().exec()
                 : null;
             const liveStream = video.type === 'live' && video.liveStreamId
                 ? await this.liveStreamModel.findById(video.liveStreamId).select('currentViewers').lean().exec()
@@ -151,7 +151,7 @@ export class VideosService {
                     lastName: profile.lastName || '',
                     avatarUrl: profile.avatarUrl || (creator as any)?.avatarUrl || '',
                     isVerified: Boolean((creator as any)?.isVerified),
-                    isVip: Boolean((creator as any)?.isVip && (!(creator as any)?.vipExpiresAt || new Date((creator as any).vipExpiresAt).getTime() > Date.now())),
+                    isVip: Boolean(((creator as any)?.isVip && (!(creator as any)?.vipExpiresAt || new Date((creator as any).vipExpiresAt).getTime() > Date.now())) || ((ownerEntity as any)?.isVip && (!(ownerEntity as any)?.vipExpiresAt || new Date((ownerEntity as any).vipExpiresAt).getTime() > Date.now()))),
                     isCreatorCertified: Boolean((creator as any)?.isCreatorCertified || (ownerEntity as any)?.isCreatorCertified),
                 },
                 likes: postStats?.likedBy || (video.likes || []).map((id: any) => String(id)),
@@ -161,7 +161,7 @@ export class VideosService {
                 sharesCount: postStats?.shares ?? video.metrics?.shares ?? 0,
                 views: postStats?.views ?? video.metrics?.views ?? 0,
                 ownerIsCreatorCertified: Boolean((ownerEntity as any)?.isCreatorCertified),
-                creatorEntity: ownerEntity ? { isCreatorCertified: Boolean((ownerEntity as any).isCreatorCertified), name: (ownerEntity as any).name, slug: (ownerEntity as any).slug, avatarUrl: (ownerEntity as any).avatarUrl } : undefined,
+                creatorEntity: ownerEntity ? { isVip: Boolean((ownerEntity as any).isVip && (!(ownerEntity as any).vipExpiresAt || new Date((ownerEntity as any).vipExpiresAt).getTime() > Date.now())), vipExpiresAt: (ownerEntity as any).vipExpiresAt || null, isCreatorCertified: Boolean((ownerEntity as any).isCreatorCertified), name: (ownerEntity as any).name, slug: (ownerEntity as any).slug, avatarUrl: (ownerEntity as any).avatarUrl } : undefined,
                 viewerCount: (liveStream as any)?.currentViewers || 0,
             };
         }));
