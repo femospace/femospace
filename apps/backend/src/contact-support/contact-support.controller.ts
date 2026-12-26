@@ -11,8 +11,8 @@ export class ContactSupportController {
 
   @Post()
   async submit(@Body() body: any, @Req() req: any) {
-    let user: any = null;
-    // Guest requests are accepted without credentials; identity is never trusted from guest payload as an account ID.\n    return this.support.submit(body, user);
+    // Guest requests are accepted without credentials; identity is never trusted from guest payload as an account ID.
+    return this.support.submit(body, null);
   }
 
   @UseGuards(JwtAuthGuard)
