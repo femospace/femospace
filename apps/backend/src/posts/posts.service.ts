@@ -44,7 +44,7 @@ export class PostsService {
             const isAdmin = entity.members.some(member => String(member.userId) === String(userId) && member.status === 'active' && ['owner','admin','author'].includes(member.role));
             if (!isOwner && !isAdmin) throw new ForbiddenException('You do not have publishing permission for this destination');
             actualOwnerId = entity._id as Types.ObjectId;
-            creatorEntitySnapshot = { id:String(entity._id), type:entity.type, name:entity.name, slug:entity.slug, avatarUrl:entity.avatarUrl || '', coverUrl:entity.coverUrl || '', isCreatorCertified: Boolean((entity as any).isCreatorCertified) };
+            creatorEntitySnapshot = { id:String(entity._id), type:entity.type, name:entity.name, slug:entity.slug, avatarUrl:entity.avatarUrl || '', coverUrl:entity.coverUrl || '', isVip: Boolean((entity as any).isVip && (!(entity as any).vipExpiresAt || new Date((entity as any).vipExpiresAt).getTime() > Date.now())), vipExpiresAt: (entity as any).vipExpiresAt || null, isCreatorCertified: Boolean((entity as any).isCreatorCertified) };
             if (entity.visibility !== 'public' && effectiveVisibility === 'public') effectiveVisibility = entity.type === 'channel' ? 'subscribers' : entity.type === 'group' ? 'members' : 'private';
             notificationRecipients = entity.members
                 .filter(member => member.status === 'active' && (entity.type !== 'channel' || member.role === 'subscriber'))
@@ -453,11 +453,11 @@ export class PostsService {
         if (!creatorPosts.length) return posts;
         const ids = [...new Set(creatorPosts.map(post => String(post.ownerId?._id || post.ownerId)).filter(id => Types.ObjectId.isValid(id)))];
         if (!ids.length) return posts;
-        const entities = await this.creatorEntityModel.find({_id:{$in:ids}}).select('type name slug avatarUrl coverUrl isCreatorCertified').lean().exec();
+        const entities = await this.creatorEntityModel.find({_id:{$in:ids}}).select('type name slug avatarUrl coverUrl isVip vipExpiresAt isCreatorCertified').lean().exec();
         const byId = new Map(entities.map((entity:any)=>[String(entity._id),entity]));
         for (const post of creatorPosts) {
             const entity:any=byId.get(String(post.ownerId?._id || post.ownerId));
-            if (entity) post.creatorEntity={id:String(entity._id),type:entity.type,name:entity.name,slug:entity.slug,avatarUrl:entity.avatarUrl||'',coverUrl:entity.coverUrl||'',isCreatorCertified:Boolean(entity.isCreatorCertified)};
+            if (entity) post.creatorEntity={id:String(entity._id),type:entity.type,name:entity.name,slug:entity.slug,avatarUrl:entity.avatarUrl||'',coverUrl:entity.coverUrl||'',isVip:Boolean(entity.isVip&&(!entity.vipExpiresAt||new Date(entity.vipExpiresAt).getTime()>Date.now())),vipExpiresAt:entity.vipExpiresAt||null,isCreatorCertified:Boolean(entity.isCreatorCertified)};
         }
         return posts;
     }
