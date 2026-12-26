@@ -23,6 +23,11 @@ export class CreatorStudioController {
   adminEntities(@Query('type') type?: string) { return this.service.listAllForAdmin(type); }
   @UseGuards(RolesGuard)
   @Roles('admin')
+  @Get('admin/users/lookup/:femoId')
+  adminResolveUserByFemoId(@Param('femoId') femoId: string) { return this.service.adminResolveUserByFemoId(femoId); }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
   @Get('admin/users/:userId/entities')
   adminUserEntities(@Param('userId') userId: string) { return this.service.adminEntitiesForUser(userId); }
 
