@@ -266,7 +266,91 @@ export class CreatorStudioService {
     };
   }
 
-  async adminSetEntityStatus(id: string, action: string, reason: string, admin: any) {
+  private async notifyCreatorSpaceAdmins(entity: any, admin: any, title: string, message: string) {
+    const ids = new Set<string>();
+    if (entity.ownerId) ids.add(String(entity.ownerId));
+    for (const member of entity.members || []) {
+      if (['owner','admin','moderator','author'].includes(member.role)) ids.add(String(member.userId));
+    }
+    const actorId = String(admin?.sub || admin?.id || admin?.userId || admin?.adminId || '');
+    for (const recipientId of ids) {
+      if (!Types.ObjectId.isValid(recipientId) || recipientId === actorId) continue;
+      await this.creatorNotifications.create({
+        recipientId: new Types.ObjectId(recipientId), creatorEntityId: entity._id,
+        type: 'system', title, message, targetUrl: '/creator',
+      });
+      await this.notificationsService.createNotification({
+        userId: recipientId, type: 'creator_space_admin_update', category: 'community',
+        title, message, senderId: actorId || undefined, entityType: entity.type,
+        entityId: String(entity._id), priority: 'high',
+      });
+    }
+  }
+
+  async adminUpdateEntity(id: string, body: any, admin: any) {
+    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
+    const entity: any = await this.entities.findById(id).exec();
+    if (!entity) throw new NotFoundException('Creator space not found');
+    const allowed = ['name','bio','location','avatarUrl','coverUrl','visibility','description','categories','targetCountries'];
+    const changed: string[] = [];
+    for (const key of allowed) {
+      if (body?.[key] === undefined) continue;
+      let value = body[key];
+      if (key === 'name') {
+        value = String(value || '').trim().slice(0,80);
+        if (value.length < 2) throw new BadRequestException('Name must be 2–80 characters');
+      } else if (key === 'bio' || key === 'description') {
+        value = String(value || '').trim();
+        const max = key === 'bio' ? 100 : 750;
+        if (value.split(/\\s+/).filter(Boolean).length > max) throw new BadRequestException(key + ' exceeds the allowed word limit');
+      } else if (key === 'location') value = String(value || '').trim().slice(0,160);
+      else if (key === 'avatarUrl' || key === 'coverUrl') {
+        value = String(value || '').trim();
+        if (value && !/^https?:\\/\\//i.test(value)) throw new BadRequestException(key + ' must be an HTTP or HTTPS image URL');
+      } else if (key === 'visibility') {
+        value = String(value);
+        if (!['public','private','hidden'].includes(value)) throw new BadRequestException('Invalid visibility');
+      } else if (key === 'categories' || key === 'targetCountries') {
+        if (!Array.isArray(value)) throw new BadRequestException('Invalid ' + key);
+        value = [...new Set(value.map((v:any)=>String(v).trim()).filter(Boolean))].slice(0,key==='categories'?20:30);
+      }
+      const before = JSON.stringify((entity as any)[key] ?? null);
+      if (before !== JSON.stringify(value)) changed.push(key);
+      (entity as any)[key] = value;
+    }
+    if (body?.ownerId !== undefined || body?.primaryAdminId !== undefined || body?.admins !== undefined || body?.authors !== undefined) {
+      const ownerId = String(body.primaryAdminId || body.ownerId || entity.ownerId || '');
+      if (!Types.ObjectId.isValid(ownerId)) throw new BadRequestException('A valid primary owner is required');
+      const adminIds = Array.isArray(body.admins) ? body.admins.map((v:any)=>String(v.userId || v)).filter((v:string)=>Types.ObjectId.isValid(v)) : (entity.members||[]).filter((m:any)=>['admin','moderator'].includes(m.role)).map((m:any)=>String(m.userId));
+      const authorIds = Array.isArray(body.authors) ? body.authors.map((v:any)=>String(v.userId || v)).filter((v:string)=>Types.ObjectId.isValid(v)) : (entity.members||[]).filter((m:any)=>m.role==='author').map((m:any)=>String(m.userId));
+      const ids = [...new Set([ownerId,...adminIds,...authorIds])];
+      const users = await this.entities.db.collection('users').find({_id:{$in:ids.map(v=>new Types.ObjectId(v))}}).project({_id:1}).toArray();
+      const found = new Set(users.map((u:any)=>String(u._id)));
+      if (ids.some(v=>!found.has(v))) throw new BadRequestException('One or more selected admins/authors do not exist');
+      const previousOwner = String(entity.ownerId);
+      const oldMembers = entity.members || [];
+      const nextMembers: any[] = [];
+      for (const uid of ids) {
+        const old = oldMembers.find((m:any)=>String(m.userId)===uid);
+        const role = uid===ownerId ? 'owner' : adminIds.includes(uid) ? 'admin' : 'author';
+        nextMembers.push({userId:new Types.ObjectId(uid),role,status:'active',joinedAt:old?.joinedAt || new Date()});
+      }
+      entity.ownerId = new Types.ObjectId(ownerId);
+      entity.members = nextMembers;
+      if (previousOwner !== ownerId) changed.push('primary owner');
+      if (adminIds.length || authorIds.length) changed.push('admins/authors');
+    }
+    await entity.save();
+    if (changed.length) {
+      const actor = [admin?.firstName,admin?.lastName].filter(Boolean).join(' ') || 'FemoSpace Admin';
+      const title = 'Creator space updated by Admin';
+      const message = actor + ' updated ' + entity.type + ' "' + entity.name + '". Changed: ' + [...new Set(changed)].join(', ') + '.';
+      await this.notifyCreatorSpaceAdmins(entity, admin, title, message);
+    }
+    return {success:true, changed:[...new Set(changed)], entity:await this.adminEntityDetails(id)};
+  }
+
+  async adminSetEntityStatus(id: string, action: string, reason: string, admin: any, durationDays?: number, durationMonths?: number) {
     if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Creator space not found');
     if (!['block','suspend','restore','delete'].includes(action)) throw new BadRequestException('Unsupported creator-space action');
     const entity: any = await this.entities.findById(id).exec();
