@@ -262,7 +262,7 @@ export class CreatorStudioService {
     const femoId = Number(String(value || '').trim());
     if (!Number.isSafeInteger(femoId) || femoId <= 0) throw new BadRequestException('Enter a valid Femo ID');
     const user = await this.entities.db.collection('users').findOne(
-      { femoId },
+      {$or: [{ femoId }, { femoId: String(femoId) }]},
       { projection: { _id: 1, femoId: 1, username: 1, email: 1, femoMail: 1, profile: 1, roles: 1 } },
     );
     if (!user) throw new NotFoundException('No user found for this Femo ID');
@@ -368,15 +368,15 @@ export class CreatorStudioService {
     const oldVipBadge = !!entity.isVip;
     if (body?.isCreatorCertified !== undefined) {
       entity.isCreatorCertified = !!body.isCreatorCertified;
-      if (oldCreatorBadge !== entity.isCreatorCertified) changed.push('creator badge');
+      // Badge state is notified separately below.
     }
     if (body?.isVip !== undefined) {
       entity.isVip = !!body.isVip;
-      if (oldVipBadge !== entity.isVip) changed.push('VIP badge');
+      // Badge state is notified separately below.
     }
     if (requestCreatorBadge) {
       entity.creatorBadgeRequested = true;
-      changed.push('creator badge request');
+      // Request notification is sent separately below.
     }
     await entity.save();
     if (changed.length) {
