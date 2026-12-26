@@ -35,6 +35,7 @@ import { I18nService } from './common/services/i18n.service';
 import { AdminModule } from './admin/admin.module';
 import { VerificationModule } from './verification/verification.module';
 import { CreatorStudioModule } from './creator-studio/creator-studio.module';
+import { ContactSupportModule } from './contact-support/contact-support.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { CreatorStudioModule } from './creator-studio/creator-studio.module';
     AdminModule,
     VerificationModule,
     CreatorStudioModule,
+    ContactSupportModule,
     AuthModule,
     LegalModule,
     FeedModule,
