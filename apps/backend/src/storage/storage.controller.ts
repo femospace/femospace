@@ -61,8 +61,11 @@ export class StorageController {
         });
         let apiUrl = process.env.BACKEND_URL || 'https://femospace.onrender.com';
         while (apiUrl.endsWith('/')) apiUrl = apiUrl.slice(0, -1);
+        const proofUrl = `${apiUrl}/upload/payment-proof/${accessToken}`;
         return {
-            url: `${apiUrl}/upload/payment-proof/${accessToken}`,
+            url: proofUrl,
+            proofUrl,
+            fileUrl: proofUrl,
             proofId: String(proof._id),
             originalName: proof.originalName,
             mimetype: proof.mimeType,
