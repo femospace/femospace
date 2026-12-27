@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { Wallet, WalletSchema } from './schemas/wallet.schema';
+import { WalletAccount, WalletAccountSchema } from './schemas/wallet.schema';
 import { Transaction, TransactionSchema } from './schemas/transaction.schema';
 import { Escrow, EscrowSchema } from './schemas/escrow.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
@@ -15,7 +15,7 @@ import { AdminWalletController } from './admin-wallet.controller';
     imports: [
         NotificationsModule,
         MongooseModule.forFeature([
-            { name: Wallet.name, schema: WalletSchema },
+            { name: WalletAccount.name, schema: WalletAccountSchema, collection: 'wallets' },
             { name: Transaction.name, schema: TransactionSchema },
             { name: Escrow.name, schema: EscrowSchema },
             { name: User.name, schema: UserSchema },
