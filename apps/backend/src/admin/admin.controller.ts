@@ -23,6 +23,15 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { AuditService } from '../audit/audit.service';
 
+const PERSONNEL_SERVICE_CATEGORIES = [
+  'Administration', 'Engineering & Development', 'Product & Design',
+  'Customer Support', 'Trust & Safety', 'Content & Community', 'Marketing',
+  'Finance & Accounting', 'Human Resources', 'Legal & Compliance',
+  'KYC & Verification', 'Security', 'Operations', 'Quality Assurance',
+  'Data & Analytics', 'Creator Partnerships', 'Sales & Business Development',
+] as const;
+
+
 @Controller('admin')
 export class AdminController {
   constructor(
@@ -638,6 +647,12 @@ export class AdminController {
     return { source: 'mongodb', success: true, permanentlyDeleted: true, femoId: user.femoId };
   }
 
+  @Get('personnel/service-categories')
+  @UseGuards(JwtAuthGuard, SuperAdminGuard)
+  async personnelServiceCategories() {
+    return { source: 'system', items: PERSONNEL_SERVICE_CATEGORIES };
+  }
+
   @Get('personnel/next-credentials')
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async nextPersonnelCredentials() {
@@ -658,10 +673,16 @@ export class AdminController {
     if(!['MANAGER_1','MANAGER_2','CEO','ADMIN','MANAGER','A_PLUS_ACCOUNTANT','SUPPORT_AGENT','COMPLAINT_SPECIALIST','GENERAL_STAFF'].includes(body.role))throw new BadRequestException('Invalid role');
     const secretKey = randomBytes(32).toString('base64url');
     const serviceNumber = await this.nextServiceNumber();
-    const details = { ...body, serviceNumber };
+    const serviceCategories = Array.isArray(body.serviceCategories)
+      ? [...new Set(body.serviceCategories.map((value: any) => String(value).trim()).filter(Boolean))]
+      : [];
+    if (!serviceCategories.length || serviceCategories.some((value: string) => !PERSONNEL_SERVICE_CATEGORIES.includes(value as any))) {
+      throw new BadRequestException('Select at least one valid service category');
+    }
+    const details = { ...body, serviceNumber, serviceCategories };
     delete details.secretKey;
     const hiredAt=body.hiredAt?new Date(body.hiredAt):new Date();
-    const created=await this.staff.create({...details,passwordHash:await argon2.hash(secretKey),status:'ACTIVE',hiredAt,employmentHistory:[{role:body.role,department:body.department||'',jobTitle:body.jobTitle||'',startDate:hiredAt}]});
+    const created=await this.staff.create({...details,passwordHash:await argon2.hash(secretKey),status:'ACTIVE',hiredAt,employmentHistory:[{role:body.role,department:body.department||'',jobTitle:body.jobTitle||'',serviceCategories,startDate:hiredAt}]});
     const out=created.toObject();delete (out as any).passwordHash;
     return { ...out, generatedCredentials: { serviceNumber, secretKey } };
   }
@@ -669,15 +690,22 @@ export class AdminController {
   @Patch('personnel/:id')
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   async updatePersonnel(@Param('id') id:string,@Body() body:any){
-    const fields=['firstName','lastName','email','phone','avatarUrl','role','status','department','jobTitle','address','dateOfBirth','gender','nationalId','emergencyContactName','emergencyContactPhone','education','experience','skills','notes','hiredAt'];
+    const fields=['firstName','lastName','email','phone','avatarUrl','role','status','department','jobTitle','serviceCategories','address','dateOfBirth','gender','nationalId','emergencyContactName','emergencyContactPhone','education','experience','skills','notes','hiredAt'];
     const update:any={};for(const key of fields)if(body[key]!==undefined)update[key]=body[key];
+    if (body.serviceCategories !== undefined) {
+      if (!Array.isArray(body.serviceCategories)) throw new BadRequestException('Service categories must be a list');
+      update.serviceCategories = [...new Set(body.serviceCategories.map((value: any) => String(value).trim()).filter(Boolean))];
+      if (update.serviceCategories.some((value: string) => !PERSONNEL_SERVICE_CATEGORIES.includes(value as any))) {
+        throw new BadRequestException('One or more service categories are invalid');
+      }
+    }
     const existing=await this.staff.findById(id).exec();
     if(!existing)throw new NotFoundException('Personnel record not found');
-    const changedEmployment=['role','department','jobTitle'].some(key=>body[key]!==undefined&&String(body[key]||'')!==String((existing as any)[key]||''));
+    const changedEmployment=['role','department','jobTitle','serviceCategories'].some(key=>body[key]!==undefined&&JSON.stringify(body[key])!==JSON.stringify((existing as any)[key]||''));
     if(changedEmployment){
       const history=[...((existing as any).employmentHistory||[])];
       if(history.length)history[history.length-1]={...history[history.length-1],endDate:new Date()};
-      history.push({role:body.role??existing.role,department:body.department??existing.department??'',jobTitle:body.jobTitle??existing.jobTitle??'',startDate:new Date()});
+      history.push({role:body.role??existing.role,department:body.department??existing.department??'',jobTitle:body.jobTitle??existing.jobTitle??'',serviceCategories:update.serviceCategories??(existing as any).serviceCategories??[],startDate:new Date()});
       update.employmentHistory=history;
     }
     if(body.secretKey){if(body.secretKey.length<12)throw new BadRequestException('Password must contain at least 12 characters');update.passwordHash=await argon2.hash(body.secretKey);}
