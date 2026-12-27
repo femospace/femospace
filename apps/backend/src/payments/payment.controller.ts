@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Body, Req, UseGuards, Param, BadRequestException, RawBodyRequest } from '@nestjs/common';
-import { Request } from 'express';
+import { Controller, Get, Post, Body, Req, UseGuards, Param, Query, BadRequestException } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -15,14 +14,7 @@ export class PaymentController {
 
     @Get('methods')
     async getSupportedMethods() {
-        return [
-            { id: 'stripe', name: 'Visa / Mastercard', icon: 'credit-card', enabled: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET) },
-            { id: 'bank-transfer', name: 'Direct Bank Transfer', icon: 'bank', enabled: Boolean(process.env.BANK_NAME && process.env.BANK_ACCOUNT_NAME && process.env.BANK_ACCOUNT_NUMBER), manualVerification: true },
-            { id: 'paypal', name: 'PayPal', icon: 'paypal', enabled: false },
-            { id: 'binance', name: 'Binance Crypto', icon: 'bitcoin', enabled: false },
-            { id: 'skrill', name: 'Skrill', icon: 'wallet', enabled: false },
-            { id: 'payoneer', name: 'Payoneer', icon: 'check-circle', enabled: false },
-        ];
+        return this.paymentService.getSupportedMethods();
     }
 
     @Post('create-session/:provider')
@@ -42,9 +34,8 @@ export class PaymentController {
      * Unified Webhook endpoint for all providers.
      * In a real system, you'd use raw body for signature verification.
      */
-    @Post('webhook/stripe')
-    async handleStripeWebhook(@Req() req: RawBodyRequest<Request>) {
-        if (!req.rawBody) throw new BadRequestException('Raw request body is required for Stripe verification');
-        return this.paymentService.handleStripeWebhook(req.rawBody, req.headers['stripe-signature'] as string);
+    @Post('webhook/:provider')
+    async handleProviderWebhook(@Param('provider') provider: string, @Body() payload: any) {
+        return this.paymentService.handleWebhook(provider, payload);
     }
 }
