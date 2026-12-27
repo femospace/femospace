@@ -80,13 +80,36 @@ export class StorageController {
         if (!/^[a-f0-9]{64}$/.test(token)) throw new NotFoundException('Payment proof not found.');
         const proof = await this.paymentProofModel.findOne({ accessToken: token }).select('+data').lean().exec();
         if (!proof) throw new NotFoundException('Payment proof not found.');
-        res.setHeader('Content-Type', proof.mimeType);
-        res.setHeader('Content-Length', proof.size);
-        const safeName = String(proof.originalName).replaceAll('"', '').replaceAll('\\\\', '').replaceAll('\\r', '').replaceAll('\\n', '');
+        // Lean Mongoose queries can expose BSON Binary rather than a Node Buffer.
+        // Convert explicitly so Express always streams the original PDF/image bytes,
+        // never a JSON/BSON representation or an HTML fallback.
+        const stored: any = proof.data;
+        let fileBuffer: Buffer;
+        if (Buffer.isBuffer(stored)) {
+            fileBuffer = stored;
+        } else if (stored && typeof stored.value === 'function') {
+            fileBuffer = Buffer.from(stored.value(true));
+        } else if (stored && stored.buffer) {
+            const raw = stored.buffer as Uint8Array;
+            const length = Number.isFinite(stored.position) ? stored.position : raw.byteLength;
+            fileBuffer = Buffer.from(raw.buffer, raw.byteOffset, Math.min(length, raw.byteLength));
+        } else {
+            fileBuffer = Buffer.from(stored);
+        }
+        if (!fileBuffer.length || fileBuffer.length !== proof.size) {
+            throw new NotFoundException('Payment proof data is unavailable.');
+        }
+        const mimeType = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(proof.mimeType)
+            ? proof.mimeType
+            : 'application/octet-stream';
+        const safeName = String(proof.originalName).replace(/["\\\\\\r\\n]/g, '');
+        res.status(200);
+        res.setHeader('Content-Type', mimeType);
+        res.setHeader('Content-Length', String(fileBuffer.length));
         res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
         res.setHeader('Cache-Control', 'private, no-store, max-age=0');
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        return res.send(proof.data);
+        return res.end(fileBuffer);
     }
 
     @Post('file')
