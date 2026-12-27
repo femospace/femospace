@@ -15,6 +15,7 @@ export class AdminStaff {
   @Prop({ default: 'ACTIVE', enum: ['ACTIVE','SUSPENDED','PENDING'] }) status: string;
   @Prop({ default: '' }) department?: string;
   @Prop({ default: '' }) jobTitle?: string;
+  @Prop({ type: [String], default: [] }) serviceCategories?: string[];
   @Prop({ default: '' }) address?: string;
   @Prop({ default: '' }) dateOfBirth?: string;
   @Prop({ default: '' }) gender?: string;
@@ -26,7 +27,7 @@ export class AdminStaff {
   @Prop({ default: '' }) skills?: string;
   @Prop({ default: '' }) notes?: string;
   @Prop({ default: null }) hiredAt?: Date;
-  @Prop({ type: [Object], default: [] }) employmentHistory?: Array<{ role?: string; department?: string; jobTitle?: string; startDate?: Date; endDate?: Date }>;
+  @Prop({ type: [Object], default: [] }) employmentHistory?: Array<{ role?: string; department?: string; jobTitle?: string; serviceCategories?: string[]; startDate?: Date; endDate?: Date }>;
   @Prop({ default: null }) lastLoginAt?: Date;
 }
 export const AdminStaffSchema = SchemaFactory.createForClass(AdminStaff);
