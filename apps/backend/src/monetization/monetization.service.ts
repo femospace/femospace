@@ -4,7 +4,7 @@ import { Connection, Model, Types } from 'mongoose';
 import { InjectConnection } from '@nestjs/mongoose';
 import { MonetizationProfile, MonetizationProfileDocument } from './schemas/monetization-profile.schema';
 import { Wallet, WalletDocument } from './schemas/wallet.schema';
-import { Transaction, TransactionDocument } from './schemas/transaction.schema';
+import { MonetizationTransaction, MonetizationTransactionDocument } from './schemas/transaction.schema';
 import { Payout, PayoutDocument } from './schemas/payout.schema';
 import { Gift, GiftDocument } from './schemas/gift.schema';
 import { SubscriptionTier, SubscriptionTierDocument, UserSubscription, UserSubscriptionDocument } from './schemas/subscription.schema';
@@ -19,7 +19,7 @@ export class MonetizationService {
     constructor(
         @InjectModel(MonetizationProfile.name) private profileModel: Model<MonetizationProfileDocument>,
         @InjectModel(Wallet.name) private walletModel: Model<WalletDocument>,
-        @InjectModel(Transaction.name) private transModel: Model<TransactionDocument>,
+        @InjectModel(MonetizationTransaction.name) private transModel: Model<MonetizationTransactionDocument>,
         @InjectModel(Payout.name) private payoutModel: Model<PayoutDocument>,
         @InjectModel(Gift.name) private giftModel: Model<GiftDocument>,
         @InjectModel(SubscriptionTier.name) private tierModel: Model<SubscriptionTierDocument>,

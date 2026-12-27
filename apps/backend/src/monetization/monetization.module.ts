@@ -4,7 +4,7 @@ import { MonetizationController } from './monetization.controller';
 import { MonetizationService } from './monetization.service';
 import { MonetizationProfile, MonetizationProfileSchema } from './schemas/monetization-profile.schema';
 import { Wallet, WalletSchema } from './schemas/wallet.schema';
-import { Transaction, TransactionSchema } from './schemas/transaction.schema';
+import { MonetizationTransaction, MonetizationTransactionSchema } from './schemas/transaction.schema';
 import { Payout, PayoutSchema } from './schemas/payout.schema';
 import { Gift, GiftSchema } from './schemas/gift.schema';
 import { SubscriptionTier, SubscriptionTierSchema, UserSubscription, UserSubscriptionSchema } from './schemas/subscription.schema';
@@ -18,7 +18,7 @@ import { KycModule } from '../kyc/kyc.module';
         MongooseModule.forFeature([
             { name: MonetizationProfile.name, schema: MonetizationProfileSchema },
             { name: Wallet.name, schema: WalletSchema },
-            { name: Transaction.name, schema: TransactionSchema },
+            { name: MonetizationTransaction.name, schema: MonetizationTransactionSchema },
             { name: Payout.name, schema: PayoutSchema },
             { name: Gift.name, schema: GiftSchema },
             { name: SubscriptionTier.name, schema: SubscriptionTierSchema },

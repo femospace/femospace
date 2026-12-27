@@ -4,6 +4,7 @@ import { Connection, Model, Types } from 'mongoose';
 import { Wallet } from './schemas/wallet.schema';
 import { Transaction, TransactionType, PaymentMethod } from './schemas/transaction.schema';
 import { Escrow } from './schemas/escrow.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class WalletService {
@@ -12,6 +13,7 @@ export class WalletService {
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
         @InjectConnection() private readonly connection: Connection,
+        private readonly notificationsService: NotificationsService,
     ) { }
 
     async getOrCreateWallet(userId: string): Promise<Wallet> {
@@ -60,7 +62,26 @@ export class WalletService {
             metadata,
             status,
         });
-        return await transaction.save();
+        const saved = await transaction.save();
+        // Every persisted wallet transaction creates an in-app notification.
+        // Notification delivery must never roll back a valid financial record.
+        try {
+            const label = type === 'deposit' ? 'Wallet deposit' : type === 'withdraw' ? 'Wallet withdrawal' : 'Wallet transaction';
+            const state = status === 'pending' ? 'submitted and is awaiting Admin review' : status === 'completed' ? 'completed' : status;
+            await this.notificationsService.createNotification({
+                userId: String(userId),
+                type: 'wallet_transaction',
+                category: 'monetization',
+                title: label + ' update',
+                message: label + ' of ' + amount.toFixed(2) + ' ' + 'USD ' + state + '.',
+                entityType: 'wallet-transaction',
+                entityId: String(saved._id),
+                priority: status === 'pending' ? 'medium' : 'low',
+            });
+        } catch (notificationError) {
+            console.error('Wallet transaction notification could not be created', notificationError);
+        }
+        return saved;
     }
 
     /**

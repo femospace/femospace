@@ -1,10 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 
-export type TransactionDocument = Transaction & Document;
+export type MonetizationTransactionDocument = MonetizationTransaction & Document;
 
-@Schema({ timestamps: true })
-export class Transaction {
+@Schema({ timestamps: true, collection: 'transactions' })
+export class MonetizationTransaction {
     @Prop({ type: Types.ObjectId, ref: 'User', index: true })
     fromUserId: Types.ObjectId;
 
@@ -53,4 +53,4 @@ export class Transaction {
     parentTransactionId: Types.ObjectId; // For refunds/reversals
 }
 
-export const TransactionSchema = SchemaFactory.createForClass(Transaction);
+export const MonetizationTransactionSchema = SchemaFactory.createForClass(MonetizationTransaction);

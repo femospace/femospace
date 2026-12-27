@@ -7,16 +7,20 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { AdminStaff, AdminStaffSchema } from '../admin/schemas/admin-staff.schema';
 import { WalletService } from './wallet.service';
 import { WalletController } from './wallet.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { VipPurchase, VipPurchaseSchema } from '../users/schemas/vip-purchase.schema';
 import { AdminWalletController } from './admin-wallet.controller';
 
 @Module({
     imports: [
+        NotificationsModule,
         MongooseModule.forFeature([
             { name: Wallet.name, schema: WalletSchema },
             { name: Transaction.name, schema: TransactionSchema },
             { name: Escrow.name, schema: EscrowSchema },
             { name: User.name, schema: UserSchema },
             { name: AdminStaff.name, schema: AdminStaffSchema },
+            { name: VipPurchase.name, schema: VipPurchaseSchema },
         ]),
     ],
     providers: [WalletService],

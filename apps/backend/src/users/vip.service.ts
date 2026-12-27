@@ -91,6 +91,22 @@ export class VipService {
             if (error?.code === 11000) throw new BadRequestException('Your first-month offer is already reserved or used.');
             throw error;
         }
+        try {
+            await this.notificationModel.create({
+                userId: String(user._id),
+                type: 'vip_payment_submitted',
+                category: 'monetization',
+                title: 'VIP Payment Submitted',
+                message: 'Your VIP payment proof was submitted and is awaiting Admin review.',
+                entityType: 'vip_purchase',
+                entityId: String(purchase._id),
+                priority: 'medium',
+                deliveryChannels: ['in-app'],
+                isRead: false,
+            });
+        } catch (notificationError) {
+            console.error('VIP payment notification could not be created', notificationError);
+        }
         return purchase;
     }
 
