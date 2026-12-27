@@ -168,10 +168,27 @@ export class AdminWalletController {
     if (q.trim()) { const meta = String.fromCharCode(46,43,42,63,94,36,123,125,40,41,124,91,93,92); const search = q.trim().split('').map(char => meta.includes(char) ? String.fromCharCode(92) + char : char).join(''); userFilter.$or = [{ username: new RegExp(search, 'i') }, { email: new RegExp(search, 'i') }, { femoMail: new RegExp(search, 'i') }, { femoId: Number(q) || -1 }]; }
     const matching = q.trim() ? await this.users.find(userFilter).select('_id').limit(250).lean() : null;
     const filter = matching ? { userId: { $in: matching.map(u => u._id) } } : {};
-    const [items, total] = await Promise.all([
-      this.wallets.find(filter).sort({ updatedAt: -1 }).skip((p - 1) * take).limit(take).populate('userId', 'username femoId femoMail email profile.firstName profile.lastName').lean(),
-      this.wallets.countDocuments(filter),
+    const [walletItems, total] = await Promise.all([
+      this.wallets.find(filter).sort({ updatedAt: -1 }).skip((p - 1) * take).limit(take).lean().exec(),
+      this.wallets.countDocuments(filter).exec(),
     ]);
+    // Resolve owners explicitly instead of relying on Mongoose populate. This
+    // also handles legacy wallet records whose userId was stored as a string.
+    const ownerIds = walletItems.map((wallet: any) => wallet.userId).filter(Boolean);
+    const ownerObjectIds = ownerIds.filter((id: any) => Types.ObjectId.isValid(String(id))).map((id: any) => new Types.ObjectId(String(id)));
+    const relatedUsers = ownerObjectIds.length
+      ? await this.users.find({ _id: { $in: ownerObjectIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean().exec()
+      : [];
+    const usersById = new Map(relatedUsers.map((user: any) => [String(user._id), user]));
+    const items = walletItems.map((wallet: any) => ({
+      ...wallet,
+      userId: usersById.get(String(wallet.userId)) || wallet.userId,
+      availableBalance: Number(wallet.availableBalance || 0),
+      withdrawableBalance: Number(wallet.withdrawableBalance || 0),
+      pendingBalance: Number(wallet.pendingBalance || 0),
+      escrowBalance: Number(wallet.escrowBalance || 0),
+      currency: wallet.currency || 'USD',
+    }));
     return { success: true, data: items, pagination: { page: p, limit: take, total, pages: Math.ceil(total / take) } };
   }
 
@@ -191,11 +208,28 @@ export class AdminWalletController {
         );
         if (!transaction) throw new BadRequestException('Transaction is no longer pending or is already being reviewed');
         if (body.decision === 'approve' && transaction.type === 'deposit') {
-          await this.wallets.updateOne(
-            { userId: transaction.userId },
-            { $inc: { availableBalance: transaction.amount, withdrawableBalance: transaction.amount } },
-            { upsert: true, session },
+          // Credit the exact wallet belonging to the transaction owner. Return and
+          // validate the persisted document so an approval cannot silently succeed
+          // while the user's wallet remains unchanged.
+          const ownerId = Types.ObjectId.isValid(String(transaction.userId))
+            ? new Types.ObjectId(String(transaction.userId))
+            : transaction.userId;
+          const creditedWallet = await this.wallets.findOneAndUpdate(
+            { userId: ownerId },
+            {
+              $inc: {
+                availableBalance: Number(transaction.amount),
+                withdrawableBalance: Number(transaction.amount),
+              },
+              $setOnInsert: { userId: ownerId, currency: (transaction as any).currency || 'USD' },
+            },
+            { upsert: true, new: true, setDefaultsOnInsert: true, session, runValidators: true },
           );
+          if (!creditedWallet ||
+              Number(creditedWallet.availableBalance) < Number(transaction.amount) ||
+              Number(creditedWallet.withdrawableBalance) < Number(transaction.amount)) {
+            throw new BadRequestException('Wallet balance could not be credited; approval was cancelled');
+          }
         } else if (transaction.type === 'withdraw') {
           if (body.decision === 'approve') {
             const finalized = await this.wallets.updateOne(
