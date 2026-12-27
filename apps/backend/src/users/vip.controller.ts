@@ -28,8 +28,9 @@ export class VipController {
     @Post('buy')
     async buyVip(@Req() req: any, @Body() buyVipDto: BuyVipDto & { accountIds?: string[] }) {
         if (buyVipDto.paymentMethod === 'stripe') throw new BadRequestException('Use secure Stripe checkout');
-        const paymentUrl = String(buyVipDto.paymentUrl || buyVipDto.proofUrl || '').trim();
         const proofFileUrl = String(buyVipDto.proofFileUrl || '').trim();
+        const legacyProofUrl = String(buyVipDto.proofUrl || '').trim();
+        const paymentUrl = String(buyVipDto.paymentUrl || (legacyProofUrl && legacyProofUrl !== proofFileUrl && !legacyProofUrl.includes('/upload/payment-proof/') ? legacyProofUrl : '')).trim();
         if ((!paymentUrl || !/^https:\/\//i.test(paymentUrl)) && (!proofFileUrl || !/^https:\/\//i.test(proofFileUrl))) throw new BadRequestException('Enter a secure payment URL or upload a receipt file.');
         buyVipDto.paymentUrl = paymentUrl;
         buyVipDto.proofFileUrl = proofFileUrl;
