@@ -134,13 +134,22 @@ export class AdminWalletController {
             { $inc: { availableBalance: transaction.amount, withdrawableBalance: transaction.amount } },
             { upsert: true, session },
           );
-        } else if (body.decision === 'approve' && transaction.type === 'withdraw') {
-          const debit = await this.wallets.updateOne(
-            { userId: transaction.userId, availableBalance: { $gte: transaction.amount }, withdrawableBalance: { $gte: transaction.amount } },
-            { $inc: { availableBalance: -transaction.amount, withdrawableBalance: -transaction.amount } },
-            { session },
-          );
-          if (!debit.modifiedCount) throw new BadRequestException('Insufficient available/withdrawable balance for this withdrawal');
+        } else if (transaction.type === 'withdraw') {
+          if (body.decision === 'approve') {
+            const finalized = await this.wallets.updateOne(
+              { userId: transaction.userId, pendingBalance: { $gte: transaction.amount } },
+              { $inc: { pendingBalance: -transaction.amount } },
+              { session },
+            );
+            if (!finalized.modifiedCount) throw new BadRequestException('Reserved withdrawal balance could not be finalized');
+          } else {
+            const released = await this.wallets.updateOne(
+              { userId: transaction.userId, pendingBalance: { $gte: transaction.amount } },
+              { $inc: { pendingBalance: -transaction.amount, availableBalance: transaction.amount, withdrawableBalance: transaction.amount } },
+              { session },
+            );
+            if (!released.modifiedCount) throw new BadRequestException('Reserved withdrawal balance could not be returned');
+          }
         } else if (body.decision === 'approve' && !['deposit', 'withdraw'].includes(transaction.type)) {
           throw new BadRequestException('This transaction type cannot be approved through wallet review');
         }
