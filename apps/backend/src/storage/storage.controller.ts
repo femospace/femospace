@@ -1,9 +1,8 @@
-import { BadRequestException, Controller, Post, UseInterceptors, UploadedFile, UseGuards, Get, Param, Res, Req, Body, NotFoundException, Inject } from '@nestjs/common';
+import { BadRequestException, Controller, Post, UseInterceptors, UploadedFile, UseGuards, Get, Param, Res, Req, Body, NotFoundException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage, memoryStorage } from 'multer';
 import { randomBytes } from 'crypto';
 import { extname } from 'path';
-import * as fs from 'fs';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -60,7 +59,8 @@ export class StorageController {
             size: file.size,
             data: file.buffer,
         });
-        const apiUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\\/+$/, '');
+        let apiUrl = process.env.BACKEND_URL || 'https://femospace.onrender.com';
+        while (apiUrl.endsWith('/')) apiUrl = apiUrl.slice(0, -1);
         return {
             url: `${apiUrl}/upload/payment-proof/${accessToken}`,
             proofId: String(proof._id),
@@ -79,7 +79,8 @@ export class StorageController {
         if (!proof) throw new NotFoundException('Payment proof not found.');
         res.setHeader('Content-Type', proof.mimeType);
         res.setHeader('Content-Length', proof.size);
-        res.setHeader('Content-Disposition', `inline; filename="${String(proof.originalName).replace(/["\\\\\\r\\n]/g, '')}"`);
+        const safeName = String(proof.originalName).replaceAll('"', '').replaceAll('\\\\', '').replaceAll('\\r', '').replaceAll('\\n', '');
+        res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
         res.setHeader('Cache-Control', 'private, no-store, max-age=0');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         return res.send(proof.data);
