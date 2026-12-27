@@ -8,6 +8,7 @@ import { AdminStaff, AdminStaffSchema } from '../admin/schemas/admin-staff.schem
 import { WalletService } from './wallet.service';
 import { WalletController } from './wallet.controller';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { VipPurchase, VipPurchaseSchema } from '../users/schemas/vip-purchase.schema';
 import { AdminWalletController } from './admin-wallet.controller';
 
 @Module({
@@ -19,6 +20,7 @@ import { AdminWalletController } from './admin-wallet.controller';
             { name: Escrow.name, schema: EscrowSchema },
             { name: User.name, schema: UserSchema },
             { name: AdminStaff.name, schema: AdminStaffSchema },
+            { name: VipPurchase.name, schema: VipPurchaseSchema },
         ]),
     ],
     providers: [WalletService],
