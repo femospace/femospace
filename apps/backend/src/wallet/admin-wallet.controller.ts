@@ -8,6 +8,7 @@ import { Transaction } from './schemas/transaction.schema';
 import { AdminStaff } from '../admin/schemas/admin-staff.schema';
 import { User } from '../users/schemas/user.schema';
 import { VipPurchase } from '../users/schemas/vip-purchase.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Controller('wallet/admin')
 @UseGuards(JwtAuthGuard)
@@ -19,6 +20,7 @@ export class AdminWalletController {
     @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaff>,
     @InjectModel(User.name) private readonly users: Model<User>,
     @InjectModel(VipPurchase.name) private readonly vipPurchases: Model<VipPurchase>,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   private async assertAdmin(req: any) {
@@ -259,6 +261,31 @@ export class AdminWalletController {
         );
         if (!result) throw new BadRequestException('Transaction review state changed unexpectedly');
       });
+
+      // Notify the wallet owner only after the financial transaction commits.
+      // A notification failure must not undo or misreport the completed review.
+      try {
+        if (result?.type === 'withdraw') {
+          const approved = body.decision === 'approve';
+          const amount = Number(result.amount || 0);
+          const currency = String(result.currency || 'USD');
+          await this.notificationsService.createNotification({
+            userId: String(result.userId),
+            type: 'wallet_withdrawal_review',
+            category: 'monetization',
+            title: approved ? 'Withdrawal approved' : 'Withdrawal declined',
+            message: approved
+              ? `Your withdrawal request of ${amount.toFixed(2)} ${currency} has been approved by Admin and marked as paid.`
+              : `Your withdrawal request of ${amount.toFixed(2)} ${currency} was declined by Admin. The reserved funds have been returned to your wallet.`,
+            entityType: 'wallet-transaction',
+            entityId: String(result._id),
+            priority: 'high',
+          });
+        }
+      } catch (notificationError) {
+        console.error('Withdrawal review notification could not be created', notificationError);
+      }
+
       return { success: true, data: result };
     } finally {
       await session.endSession();
