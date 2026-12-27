@@ -77,7 +77,8 @@ export class AdminWalletController {
     const [walletCount, transactionCount, totals, statuses, recent] = results.map((result, index) =>
       result.status === 'fulfilled' ? result.value : (index < 2 ? 0 : []),
     );
-    const recentRows: any[] = Array.isArray(recent) ? recent : [];\n    const recentIds = recentRows.map((tx: any) => tx.userId).filter((id: any) => Types.ObjectId.isValid(String(id)));
+    const recentRows: any[] = Array.isArray(recent) ? recent : [];
+    const recentIds = recentRows.map((tx: any) => tx.userId).filter((id: any) => Types.ObjectId.isValid(String(id)));
     const recentUsers = recentIds.length ? await this.users.find({ _id: { $in: recentIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean() : [];
     const usersById = new Map(recentUsers.map((user: any) => [String(user._id), user]));
     const recentWithUsers = recentRows.map((tx: any) => ({ ...tx, userId: usersById.get(String(tx.userId)) || tx.userId }));
