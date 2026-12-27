@@ -10,7 +10,7 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   // Use one absolute upload directory for both Multer writes and Express static reads.
   const uploadRoot = join(process.cwd(), 'uploads');
-  const uploadDirs = [uploadRoot, join(uploadRoot, 'chat'), join(uploadRoot, 'avatars'), join(uploadRoot, 'posts')];
+  const uploadDirs = [uploadRoot, join(uploadRoot, 'chat'), join(uploadRoot, 'avatars'), join(uploadRoot, 'posts'), join(uploadRoot, 'payment-proofs')];
   uploadDirs.forEach(dir => {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   });
