@@ -13,6 +13,7 @@ export class WalletService {
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
         @InjectConnection() private readonly connection: Connection,
+        private readonly notificationsService: NotificationsService,
     ) { }
 
     async getOrCreateWallet(userId: string): Promise<Wallet> {
