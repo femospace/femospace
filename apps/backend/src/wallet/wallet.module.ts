@@ -4,6 +4,7 @@ import { Wallet, WalletSchema } from './schemas/wallet.schema';
 import { Transaction, TransactionSchema } from './schemas/transaction.schema';
 import { Escrow, EscrowSchema } from './schemas/escrow.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
+import { AdminStaff, AdminStaffSchema } from '../admin/schemas/admin-staff.schema';
 import { WalletService } from './wallet.service';
 import { WalletController } from './wallet.controller';
 import { AdminWalletController } from './admin-wallet.controller';
@@ -15,6 +16,7 @@ import { AdminWalletController } from './admin-wallet.controller';
             { name: Transaction.name, schema: TransactionSchema },
             { name: Escrow.name, schema: EscrowSchema },
             { name: User.name, schema: UserSchema },
+            { name: AdminStaff.name, schema: AdminStaffSchema },
         ]),
     ],
     providers: [WalletService],

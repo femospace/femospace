@@ -5,6 +5,7 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Wallet } from './schemas/wallet.schema';
 import { Transaction } from './schemas/transaction.schema';
+import { AdminStaff } from '../admin/schemas/admin-staff.schema';
 import { User } from '../users/schemas/user.schema';
 
 @Controller('wallet/admin')
@@ -14,18 +15,47 @@ export class AdminWalletController {
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Wallet.name) private readonly wallets: Model<Wallet>,
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
+    @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaff>,
     @InjectModel(User.name) private readonly users: Model<User>,
   ) {}
 
   private async assertAdmin(req: any) {
-    const id = req.user?.userId || req.user?.sub || req.user?.id;
-    if (!id || !Types.ObjectId.isValid(id)) throw new ForbiddenException('Admin access required');
-    const user = await this.users.findById(id).select('roles profile.firstName profile.lastName username').lean();
-    const roles = (user?.roles || []).map((r: string) => String(r).toLowerCase().replace(/[_ ]/g, '-'));
-    if (!roles.some((r: string) => ['admin','super-admin','superadmin','owner','ceo','manager'].includes(r))) {
+    const claims = req.user || {};
+
+    // Admin login issues a dedicated JWT. The Super Admin uses a stable
+    // non-ObjectId subject, while employees use their admin_staff ObjectId.
+    if (claims.adminRole === 'SUPER_ADMIN' && claims.sub === 'femospace-super-admin') {
+      return {
+        _id: 'femospace-super-admin',
+        firstName: claims.firstName || 'FemoSpace',
+        lastName: claims.lastName || 'Super Admin',
+        role: 'SUPER_ADMIN',
+      } as any;
+    }
+
+    const staffId = claims.adminId || claims.sub;
+    if (!staffId || !Types.ObjectId.isValid(String(staffId))) {
       throw new ForbiddenException('Admin access required');
     }
-    return user;
+
+    const staff = await this.staff.findOne({
+      _id: new Types.ObjectId(String(staffId)),
+      status: 'ACTIVE',
+    }).select('firstName lastName role department serviceNumber').lean();
+
+    if (!staff) throw new ForbiddenException('Admin access required');
+
+    const role = String(staff.role || claims.adminRole || '').toUpperCase();
+    const department = String(staff.department || claims.department || '').trim().toLowerCase();
+    const leadershipRoles = ['MANAGER', 'MANAGER_1', 'MANAGER_2', 'CEO', 'ADMIN'];
+    const hasPaymentsAccess =
+      leadershipRoles.includes(role) ||
+      role === 'A_PLUS_ACCOUNTANT' ||
+      department === 'finance & accounting' ||
+      department === 'finance and accounting';
+
+    if (!hasPaymentsAccess) throw new ForbiddenException('Admin access required');
+    return staff;
   }
 
   @Get('overview')
@@ -87,7 +117,7 @@ export class AdminWalletController {
   async reviewTransaction(@Req() req: any, @Param('id') id: string, @Body() body: { decision: 'approve'|'reject'; reason?: string }) {
     const admin = await this.assertAdmin(req);
     if (!Types.ObjectId.isValid(id) || !['approve','reject'].includes(body.decision)) throw new BadRequestException('Invalid review request');
-    const adminName = [admin?.profile?.firstName, admin?.profile?.lastName].filter(Boolean).join(' ') || admin?.username || 'Admin';
+    const adminName = [admin?.profile?.firstName || admin?.firstName, admin?.profile?.lastName || admin?.lastName].filter(Boolean).join(' ') || admin?.username || 'Admin';
     const session = await this.connection.startSession();
     let result: any;
     try {
