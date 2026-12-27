@@ -61,17 +61,26 @@ export class AdminWalletController {
   @Get('overview')
   async overview(@Req() req: any) {
     await this.assertAdmin(req);
-    const [walletCount, transactionCount, totals, statuses, recent] = await Promise.all([
-      this.wallets.countDocuments(),
-      this.transactions.countDocuments(),
+    // Keep the overview available when one optional aggregate/populate query fails.
+    // Each panel has an independent read so a single malformed legacy record does
+    // not turn the entire Payments & Wallet page into an Internal Server Error.
+    const results = await Promise.allSettled([
+      this.wallets.countDocuments().exec(),
+      this.transactions.countDocuments().exec(),
       this.transactions.aggregate([
         { $match: { status: 'completed' } },
-        { $group: { _id: { currency: '$currency', type: '$type' }, amount: { $sum: '$amount' }, count: { $sum: 1 } } },
-      ]),
-      this.transactions.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
-      this.transactions.find().sort({ createdAt: -1 }).limit(20).populate('userId', 'username femoId femoMail email profile.firstName profile.lastName').lean(),
+        { $group: { _id: { currency: { $ifNull: ['$currency', 'USD'] }, type: '$type' }, amount: { $sum: '$amount' }, count: { $sum: 1 } } },
+      ]).exec(),
+      this.transactions.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
+      this.transactions.find().sort({ createdAt: -1 }).limit(20).populate('userId', 'username femoId femoMail email profile.firstName profile.lastName').lean().exec(),
     ]);
-    return { success: true, data: { walletCount, transactionCount, totals, statuses, recent } };
+    const [walletCount, transactionCount, totals, statuses, recent] = results.map((result, index) =>
+      result.status === 'fulfilled' ? result.value : (index < 2 ? 0 : []),
+    );
+    const warnings = results.flatMap((result, index) =>
+      result.status === 'rejected' ? [{ section: ['walletCount', 'transactionCount', 'totals', 'statuses', 'recent'][index], message: 'Some overview data could not be loaded.' }] : [],
+    );
+    return { success: true, data: { walletCount, transactionCount, totals, statuses, recent, warnings } };
   }
 
   @Get('transactions')
