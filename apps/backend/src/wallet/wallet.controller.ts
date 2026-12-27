@@ -29,9 +29,11 @@ export class WalletController {
      * In a real system, you'd use a file interceptor for the proof image.
      */
     @Post('bank-transfer/proof')
-    async submitBankTransferProof(@Req() req: any, @Body() body: { amount: number; proofUrl: string; reference: string }) {
+    async submitBankTransferProof(@Req() req: any, @Body() body: { amount: number; proofUrl?: string; paymentUrl?: string; proofFileUrl?: string; reference: string }) {
         if (!Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 5000) throw new BadRequestException('Invalid deposit amount');
-        if (typeof body.proofUrl !== 'string' || !/^https:\/\//i.test(body.proofUrl) || body.proofUrl.length > 2048) throw new BadRequestException('A valid HTTPS proof URL is required');
+        const paymentUrl = String(body.paymentUrl || body.proofUrl || '').trim();
+        const proofFileUrl = String(body.proofFileUrl || '').trim();
+        if ((!paymentUrl || !/^https:\/\//i.test(paymentUrl) || paymentUrl.length > 2048) && (!proofFileUrl || !/^https:\/\//i.test(proofFileUrl) || proofFileUrl.length > 2048)) throw new BadRequestException('Enter a secure payment URL or upload a receipt file.');
         if (typeof body.reference !== 'string' || body.reference.trim().length < 3 || body.reference.length > 120) throw new BadRequestException('A valid bank reference is required');
         return await this.walletService.recordTransaction(
             req.user.userId,
@@ -40,7 +42,7 @@ export class WalletController {
             'bank-transfer',
             body.reference,
             'Manual Bank Transfer pending approval',
-            { proofUrl: body.proofUrl },
+            { proofUrl: paymentUrl || proofFileUrl, paymentUrl: paymentUrl || undefined, proofFileUrl: proofFileUrl || undefined },
             'pending'
         );
     }
