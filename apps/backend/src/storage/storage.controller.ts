@@ -53,7 +53,7 @@ export class StorageController {
     }))
     uploadPaymentProof(@UploadedFile() file: any) {
         if (!file) throw new BadRequestException('A payment proof file is required.');
-        const apiUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\\/$/, '');
+        const apiUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\/+$/, '');
         return {
             url: `${apiUrl}/uploads/payment-proofs/${file.filename}`,
             originalName: file.originalname,
