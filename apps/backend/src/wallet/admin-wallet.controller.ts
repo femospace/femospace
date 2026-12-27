@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Wallet } from './schemas/wallet.schema';
 import { Transaction } from './schemas/transaction.schema';
 import { AdminStaff } from '../admin/schemas/admin-staff.schema';
+import { User } from '../users/schemas/user.schema';
 
 @Controller('wallet/admin')
 @UseGuards(JwtAuthGuard)
@@ -15,6 +16,7 @@ export class AdminWalletController {
     @InjectModel(Wallet.name) private readonly wallets: Model<Wallet>,
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
     @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaff>,
+    @InjectModel(User.name) private readonly users: Model<User>,
   ) {}
 
   private async assertAdmin(req: any) {
