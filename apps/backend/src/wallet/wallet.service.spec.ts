@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { WalletService } from './wallet.service';
 
 describe('WalletService safety checks', () => {
-    const service = new WalletService({} as any, {} as any, {} as any, {} as any);
+    const service = new WalletService({} as any, {} as any, {} as any, {} as any, { createNotification: jest.fn() } as any);
 
     it('rejects direct wallet credit from unverified payment methods', async () => {
         await expect(service.deposit('507f1f77bcf86cd799439011', 10, 'stripe'))
