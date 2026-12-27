@@ -1,144 +1,41 @@
-import React from 'react';
-import { CreditCard, ArrowUpRight, ArrowDownLeft, Shield, Wallet, History, Search, Download } from 'lucide-react';
+import React,{useCallback,useEffect,useState} from 'react';
+import { API_BASE_URL } from '../config';
+import { adminAuthService } from '../services/adminAuth.service';
+import { RefreshCw,Search,Wallet,CreditCard,ArrowDownToLine,ArrowUpFromLine,CheckCircle,XCircle,History } from 'lucide-react';
 
-export const Payments: React.FC = () => {
-    const financialStats = [
-        { label: 'Total Volume', value: '$2,482,091', detail: 'Gross processing volume', icon: <CreditCard className="text-blue-400" /> },
-        { label: 'Escrow Holdings', value: '$458,203', detail: 'Secured in platform escrow', icon: <Shield className="text-purple-400" /> },
-        { label: 'Wallet Assets', value: '$1,920,442', detail: 'Aggregated user balances', icon: <Wallet className="text-indigo-400" /> },
-        { label: 'Platform Fees', value: '$84,520', detail: 'Net revenue this period', icon: <ArrowUpRight className="text-emerald-400" /> },
-    ];
+type Tx={_id:string;userId?:any;type:string;amount:number;currency?:string;status:string;method:string;referenceId?:string;description?:string;metadata?:any;createdAt?:string};
+type WalletRow={_id:string;userId?:any;availableBalance:number;pendingBalance:number;escrowBalance:number;withdrawableBalance:number;currency:string};
+const money=(n:number,c='USD')=>new Intl.NumberFormat(undefined,{style:'currency',currency:c||'USD'}).format(Number(n||0));
+const dt=(v?:string)=>v?new Date(v).toLocaleString():'—';
+const name=(u:any)=>[u?.profile?.firstName,u?.profile?.lastName].filter(Boolean).join(' ')||u?.username||'Unknown user';
 
-    return (
-        <div className="space-y-10 animate-fade-in">
-            {/* Financial Overview */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {financialStats.map((stat) => (
-                    <div key={stat.label} className="glass-card p-8 group">
-                        <div className="flex justify-between items-center mb-6">
-                            <div className="p-3 bg-white/5 rounded-2xl border border-white/10 group-hover:bg-white/10 transition-all">
-                                {stat.icon}
-                            </div>
-                            <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{stat.label}</p>
-                        </div>
-                        <h3 className="text-3xl font-black text-white mb-2">{stat.value}</h3>
-                        <p className="text-[10px] font-bold text-slate-500">{stat.detail}</p>
-                    </div>
-                ))}
-            </div>
-
-            {/* Transaction & Escrow Management */}
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-8">
-                {/* Recent Transactions */}
-                <div className="xl:col-span-2 glass-card overflow-hidden">
-                    <div className="p-8 border-b border-white/5 flex flex-wrap justify-between items-center gap-4">
-                        <div>
-                            <h3 className="text-xl font-black text-white">Financial Ledger</h3>
-                            <p className="text-slate-400 text-sm font-medium mt-1">Real-time monitoring of all platform movements</p>
-                        </div>
-                        <div className="flex gap-3">
-                            <button className="px-4 py-2 bg-white/5 border border-white/10 rounded-xl text-slate-300 text-xs font-black hover:bg-white/10 transition-all flex items-center gap-2">
-                                <Download size={14} />
-                                EXPORT
-                            </button>
-                            <div className="relative">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={16} />
-                                <input
-                                    type="text"
-                                    placeholder="TXID, User, Amount..."
-                                    className="bg-white/5 border border-white/10 rounded-xl py-2 pl-10 pr-4 text-xs text-white focus:outline-none focus:border-blue-500 transition-all w-48"
-                                />
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left">
-                            <thead>
-                                <tr className="bg-white/2 border-b border-white/5">
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Transaction ID</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Type</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">User / Entity</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Amount</th>
-                                    <th className="px-8 py-5 text-[10px] font-black text-slate-500 uppercase tracking-widest">Status</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-white/5">
-                                {[1, 2, 3, 4, 5, 6].map((idx) => (
-                                    <tr key={idx} className="hover:bg-white/2 transition-colors">
-                                        <td className="px-8 py-5 text-xs font-mono text-slate-400">TX-A82-F{idx}9C</td>
-                                        <td className="px-8 py-5">
-                                            <div className="flex items-center gap-2">
-                                                {idx % 2 === 0 ? <ArrowDownLeft size={14} className="text-emerald-400" /> : <ArrowUpRight size={14} className="text-rose-400" />}
-                                                <span className="text-xs font-black text-slate-300">{idx % 2 === 0 ? 'DEPOSIT' : 'WITHDRAW'}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-8 py-5">
-                                            <p className="text-sm font-bold text-white">alpha_user_{idx}</p>
-                                        </td>
-                                        <td className="px-8 py-5">
-                                            <p className={`text-sm font-black ${idx % 2 === 0 ? 'text-white' : 'text-slate-300'}`}>${(idx * 250).toFixed(2)}</p>
-                                        </td>
-                                        <td className="px-8 py-5">
-                                            <span className={`px-2 py-0.5 rounded text-[8px] font-black border ${idx === 1 ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                                                }`}>
-                                                {idx === 1 ? 'PROCESSING' : 'COMPLETED'}
-                                            </span>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                {/* Action Center */}
-                <div className="space-y-8">
-                    <div className="glass-card p-8 border-l-4 border-amber-500">
-                        <div className="flex items-center gap-3 mb-6">
-                            <History className="text-amber-500" size={24} />
-                            <h3 className="text-lg font-black text-white">Pending Clearances</h3>
-                        </div>
-                        <div className="space-y-4">
-                            {[1, 2].map((i) => (
-                                <div key={i} className="p-4 bg-white/5 border border-white/10 rounded-2xl">
-                                    <div className="flex justify-between items-start mb-4">
-                                        <div>
-                                            <p className="text-sm font-bold text-white">Withdrawal Request</p>
-                                            <p className="text-[10px] font-medium text-slate-500">Bank Transfer • User ID: {i}829</p>
-                                        </div>
-                                        <p className="text-sm font-black text-white">$4,500.00</p>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <button className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black rounded-lg transition-all shadow-lg shadow-emerald-500/10">
-                                            APPROVE
-                                        </button>
-                                        <button className="flex-1 py-2 bg-white/5 hover:bg-rose-500/10 hover:text-rose-400 text-slate-400 text-[10px] font-black rounded-lg transition-all border border-white/10">
-                                            INVESTIGATE
-                                        </button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="glass-card p-8">
-                        <h3 className="text-lg font-black text-white mb-6">Escrow Operations</h3>
-                        <div className="space-y-4">
-                            <div className="p-4 bg-blue-600/10 border border-blue-500/20 rounded-2xl flex items-center justify-between">
-                                <div>
-                                    <p className="text-xs font-black text-blue-400">MARKETPLACE SECURED</p>
-                                    <p className="text-xl font-black text-white mt-1">$342,910</p>
-                                </div>
-                                <Shield className="text-blue-400/50" size={32} />
-                            </div>
-                            <button className="w-full py-3 bg-white/5 border border-white/10 text-slate-300 text-xs font-black rounded-xl hover:bg-white/10 transition-all uppercase tracking-widest">
-                                View All Dispute Cases
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
+export const Payments:React.FC=()=>{
+ const [tab,setTab]=useState<'overview'|'transactions'|'wallets'>('overview');
+ const [overview,setOverview]=useState<any>(null);
+ const [transactions,setTransactions]=useState<Tx[]>([]);
+ const [wallets,setWallets]=useState<WalletRow[]>([]);
+ const [status,setStatus]=useState('all');const [type,setType]=useState('all');const [q,setQ]=useState('');
+ const [loading,setLoading]=useState(false);const [error,setError]=useState('');const [notice,setNotice]=useState('');
+ const [adjust,setAdjust]=useState<WalletRow|null>(null);const [amount,setAmount]=useState('');const [direction,setDirection]=useState<'credit'|'debit'>('credit');const [reason,setReason]=useState('');
+ const headers=()=>({Authorization:'Bearer '+(adminAuthService.getToken()||''),'Content-Type':'application/json'});
+ const request=async(path:string,init?:RequestInit)=>{const res=await fetch(API_BASE_URL+path,{...init,headers:{...headers(),...(init?.headers||{})}});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.message||'Request failed');return data;};
+ const load=useCallback(async()=>{setLoading(true);setError('');try{
+   if(tab==='overview'){const r=await request('/wallet/admin/overview');setOverview(r.data);}
+   if(tab==='transactions'){const p=new URLSearchParams({status,type,q});const r=await request('/wallet/admin/transactions?'+p);setTransactions(r.data||[]);}
+   if(tab==='wallets'){const p=new URLSearchParams({q});const r=await request('/wallet/admin/wallets?'+p);setWallets(r.data||[]);}
+ }catch(e){setError(e instanceof Error?e.message:'Unable to load payment data');}finally{setLoading(false);}},[tab,status,type,q]);
+ useEffect(()=>{const t=window.setTimeout(()=>void load(),250);return()=>window.clearTimeout(t);},[load]);
+ const review=async(tx:Tx,decision:'approve'|'reject')=>{const reason=decision==='reject'?window.prompt('Enter reason for rejecting this transaction:'):'';if(decision==='reject'&&!reason?.trim())return;try{await request('/wallet/admin/transactions/'+tx._id+'/review',{method:'POST',body:JSON.stringify({decision,reason})});setNotice('Transaction '+decision+'d successfully.');await load();}catch(e){setError(e instanceof Error?e.message:'Review failed');}};
+ const submitAdjust=async()=>{if(!adjust)return;try{await request('/wallet/admin/wallets/'+(adjust.userId?._id||'')+'/adjust',{method:'POST',body:JSON.stringify({amount:Number(amount),direction,reason})});setAdjust(null);setAmount('');setReason('');setNotice('Wallet adjustment recorded with an audit transaction.');await load();}catch(e){setError(e instanceof Error?e.message:'Adjustment failed');}};
+ const totals=overview?.totals||[];
+ const cards=[{label:'Wallet accounts',value:String(overview?.walletCount??'—'),icon:Wallet},{label:'All transactions',value:String(overview?.transactionCount??'—'),icon:History},{label:'Completed deposits',value:money(totals.filter((x:any)=>x._id.type==='deposit').reduce((s:number,x:any)=>s+x.amount,0)),icon:ArrowDownToLine},{label:'Completed withdrawals',value:money(totals.filter((x:any)=>x._id.type==='withdraw').reduce((s:number,x:any)=>s+x.amount,0)),icon:ArrowUpFromLine}];
+ return <div className="min-w-0 space-y-5">
+  <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><CreditCard className="text-blue-400" size={25}/><h1 className="text-2xl font-black text-white sm:text-3xl">Payments &amp; Wallet</h1></div><p className="mt-1 text-sm text-slate-400">Live database records · provider integrations can be configured later</p></div><button onClick={()=>void load()} disabled={loading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><RefreshCw size={16} className={loading?'animate-spin':''}/>Refresh data</button></header>
+  <div className="flex flex-wrap gap-2">{(['overview','transactions','wallets'] as const).map(x=><button key={x} onClick={()=>setTab(x)} className={'rounded-xl px-4 py-2.5 text-sm font-bold capitalize '+(tab===x?'bg-blue-600 text-white':'border border-slate-700 bg-slate-900 text-slate-300')}>{x==='wallets'?'User Wallets':x}</button>)}</div>
+  {error&&<div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">{error}</div>}{notice&&<div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">{notice}</div>}
+  {tab==='overview'&&<><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{cards.map(c=><div key={c.label} className="rounded-2xl border border-slate-800 bg-slate-900 p-5"><c.icon className="mb-4 text-blue-300" size={22}/><p className="text-xs font-bold uppercase tracking-wide text-slate-400">{c.label}</p><p className="mt-2 break-words text-2xl font-black text-white">{c.value}</p></div>)}</div><section className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><h2 className="mb-3 font-black text-white">Completed totals by currency and transaction type</h2>{totals.length===0?<p className="text-sm text-slate-400">No completed transaction totals have been recorded yet.</p>:<div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{totals.map((x:any,i:number)=><div key={i} className="rounded-xl bg-slate-950 p-3"><p className="text-xs uppercase text-slate-500">{x._id.currency} · {x._id.type}</p><p className="mt-1 text-xl font-black text-white">{money(x.amount,x._id.currency)}</p><p className="text-xs text-slate-400">{x.count} transaction(s)</p></div>)}</div>}</section><section className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><h2 className="mb-3 font-black text-white">Transaction status totals</h2><div className="flex flex-wrap gap-2">{(overview?.statuses||[]).map((x:any)=><span key={x._id} className="rounded-lg bg-slate-950 px-3 py-2 text-sm text-slate-300">{x._id}: <b className="text-white">{x.count}</b></span>)}</div></section></>}
+  {tab!=='overview'&&<><div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]"><label className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={17}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search username, email, Femo ID or reference…" className="w-full rounded-xl border border-slate-700 bg-slate-950 py-3 pl-10 pr-3 text-sm text-white outline-none focus:border-blue-500"/></label>{tab==='transactions'&&<><select value={status} onChange={e=>setStatus(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white"><option value="all">All statuses</option>{['pending','completed','failed','cancelled','on-hold'].map(x=><option key={x}>{x}</option>)}</select><select value={type} onChange={e=>setType(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white"><option value="all">All types</option>{['deposit','withdraw','purchase','escrow','release','refund','subscription','ai-credit'].map(x=><option key={x}>{x}</option>)}</select></>}</div>
+  {tab==='transactions'?<div className="space-y-3">{transactions.length===0&&!loading&&<p className="rounded-xl bg-slate-900 p-6 text-center text-sm text-slate-400">No transaction records match this filter.</p>}{transactions.map(tx=><article key={tx._id} className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="break-all text-xs text-slate-500">{tx._id}</p><p className="mt-1 font-bold text-white">{name(tx.userId)} <span className="text-xs font-normal text-slate-400">@{tx.userId?.username||'—'} · Femo ID {tx.userId?.femoId||'—'}</span></p><p className="mt-1 text-sm text-slate-300">{tx.description||tx.type} · {tx.method} · {dt(tx.createdAt)}</p><p className="mt-1 break-all text-xs text-slate-500">Reference: {tx.referenceId||'—'}</p>{tx.metadata?.proofUrl&&<a className="mt-2 inline-block text-sm text-blue-300 underline" href={tx.metadata.proofUrl} target="_blank" rel="noreferrer">Open submitted proof</a>}</div><div className="text-right"><p className="text-xl font-black text-white">{money(tx.amount,tx.currency)}</p><span className="text-xs uppercase text-slate-400">{tx.type} · {tx.status}</span></div></div>{tx.status==='pending'&&<div className="mt-3 flex flex-wrap gap-2 border-t border-slate-800 pt-3"><button onClick={()=>void review(tx,'approve')} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white"><CheckCircle size={15}/>Approve</button><button onClick={()=>void review(tx,'reject')} className="inline-flex items-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm font-bold text-rose-200"><XCircle size={15}/>Reject</button></div>}</article>)}</div>:<div className="space-y-3">{wallets.length===0&&!loading&&<p className="rounded-xl bg-slate-900 p-6 text-center text-sm text-slate-400">No wallet accounts found.</p>}{wallets.map(w=><article key={w._id} className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-white">{name(w.userId)} <span className="text-xs font-normal text-slate-400">@{w.userId?.username||'—'} · {w.userId?.femoId||'—'}</span></p><p className="text-xs text-slate-500">{w.userId?.email||w.userId?.femoMail||''}</p></div><button onClick={()=>{setAdjust(w);setAmount('');setReason('');setDirection('credit');}} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-bold text-white">Adjust balance</button></div><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{[['Available',w.availableBalance],['Withdrawable',w.withdrawableBalance],['Pending',w.pendingBalance],['Escrow',w.escrowBalance]].map(([label,val])=><div key={String(label)} className="rounded-lg bg-slate-950 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 font-black text-white">{money(Number(val),w.currency)}</p></div>)}</div></article>)}</div>}</>}
+  {adjust&&<div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 p-3"><div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-950 p-5"><h2 className="text-xl font-black text-white">Wallet adjustment</h2><p className="mt-1 text-sm text-slate-400">{name(adjust.userId)} · {adjust.userId?.username}</p><div className="mt-4 space-y-3"><select value={direction} onChange={e=>setDirection(e.target.value as any)} className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 text-white"><option value="credit">Credit wallet</option><option value="debit">Debit wallet</option></select><input type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Amount" className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 text-white"/><textarea value={reason} onChange={e=>setReason(e.target.value)} placeholder="Required reason for audit record" rows={3} className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 text-white"/></div><div className="mt-4 flex justify-end gap-2"><button onClick={()=>setAdjust(null)} className="rounded-xl border border-slate-700 px-4 py-2 text-slate-300">Cancel</button><button onClick={()=>void submitAdjust()} disabled={!Number(amount)||Number(amount)<=0||!reason.trim()} className="rounded-xl bg-blue-600 px-4 py-2 font-bold text-white disabled:opacity-40">Confirm adjustment</button></div></div></div>}
+ </div>;
 };
