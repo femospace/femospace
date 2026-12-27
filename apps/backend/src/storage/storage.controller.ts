@@ -1,11 +1,14 @@
-import { BadRequestException, Controller, Post, UseInterceptors, UploadedFile, UseGuards, Get, Param, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Post, UseInterceptors, UploadedFile, UseGuards, Get, Param, Res, Req, Body, NotFoundException, Inject } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
+import { diskStorage, memoryStorage } from 'multer';
 import { randomBytes } from 'crypto';
-import * as fs from 'fs';
 import { extname } from 'path';
+import * as fs from 'fs';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Response } from 'express';
+import { PaymentProof, PaymentProofDocument } from './schemas/payment-proof.schema';
 
 const MIME_EXTENSIONS: Record<string, string> = {
     'image/jpeg': '.jpg',
@@ -21,10 +24,14 @@ const MIME_EXTENSIONS: Record<string, string> = {
 
 @Controller('upload')
 export class StorageController {
+    constructor(
+        @InjectModel(PaymentProof.name) private readonly paymentProofModel: Model<PaymentProofDocument>,
+    ) {}
 
     @Post('payment-proof')
     @UseGuards(JwtAuthGuard)
     @UseInterceptors(FileInterceptor('file', {
+        storage: memoryStorage(),
         limits: { fileSize: 5 * 1024 * 1024, files: 1 },
         fileFilter: (_req: any, file: any, cb: any) => {
             const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
@@ -39,27 +46,43 @@ export class StorageController {
             }
             cb(null, true);
         },
-        storage: diskStorage({
-            destination: (_req: any, _file: any, cb: any) => {
-                const destination = './uploads/payment-proofs';
-                fs.mkdirSync(destination, { recursive: true });
-                cb(null, destination);
-            },
-            filename: (_req: any, file: any, cb: any) => {
-                const extension = MIME_EXTENSIONS[file.mimetype];
-                cb(null, `${randomBytes(16).toString('hex')}${extension}`);
-            },
-        }),
     }))
-    uploadPaymentProof(@UploadedFile() file: any) {
-        if (!file) throw new BadRequestException('A payment proof file is required.');
-        const apiUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\/+$/, '');
-        return {
-            url: `${apiUrl}/uploads/payment-proofs/${file.filename}`,
+    async uploadPaymentProof(@UploadedFile() file: any, @Req() req: any, @Body('purpose') purpose = 'wallet') {
+        if (!file?.buffer) throw new BadRequestException('A payment proof file is required.');
+        if (!['vip', 'wallet'].includes(purpose)) throw new BadRequestException('Invalid payment proof purpose.');
+        const accessToken = randomBytes(32).toString('hex');
+        const proof = await this.paymentProofModel.create({
+            userId: req.user.userId,
+            accessToken,
+            purpose,
             originalName: file.originalname,
-            mimetype: file.mimetype,
+            mimeType: file.mimetype,
             size: file.size,
+            data: file.buffer,
+        });
+        const apiUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\\/+$/, '');
+        return {
+            url: `${apiUrl}/upload/payment-proof/${accessToken}`,
+            proofId: String(proof._id),
+            originalName: proof.originalName,
+            mimetype: proof.mimeType,
+            size: proof.size,
         };
+    }
+
+    // The 256-bit access token makes this URL an unguessable, shareable receipt link.
+    // Receipt bytes live in MongoDB rather than Render's ephemeral filesystem.
+    @Get('payment-proof/:token')
+    async getPaymentProof(@Param('token') token: string, @Res() res: Response) {
+        if (!/^[a-f0-9]{64}$/.test(token)) throw new NotFoundException('Payment proof not found.');
+        const proof = await this.paymentProofModel.findOne({ accessToken: token }).select('+data').lean().exec();
+        if (!proof) throw new NotFoundException('Payment proof not found.');
+        res.setHeader('Content-Type', proof.mimeType);
+        res.setHeader('Content-Length', proof.size);
+        res.setHeader('Content-Disposition', `inline; filename="${String(proof.originalName).replace(/["\\\\\\r\\n]/g, '')}"`);
+        res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.send(proof.data);
     }
 
     @Post('file')
@@ -95,7 +118,7 @@ export class StorageController {
 
     @Get(':filename')
     seeUploadedFile(@Param('filename') filename: string, @Res() res: Response) {
-        if (!/^[a-f0-9]{32}\.(jpg|png|webp|gif|mp4|webm|mp3|m4a|pdf)$/.test(filename)) {
+        if (!/^[a-f0-9]{32}\\.(jpg|png|webp|gif|mp4|webm|mp3|m4a|pdf)$/.test(filename)) {
             throw new BadRequestException('Invalid file name');
         }
         return res.sendFile(filename, { root: './uploads' });
