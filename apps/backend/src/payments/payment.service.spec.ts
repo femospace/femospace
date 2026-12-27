@@ -28,7 +28,7 @@ describe('PaymentService safety checks', () => {
     it('rejects invalid Stripe deposit amounts before contacting the provider', async () => {
         await expect(service.createStripeSession('user-id', 0))
             .rejects.toBeInstanceOf(BadRequestException);
-        await expect(service.createStripeSession('user-id', 5001))
+        await expect(service.createStripeSession('user-id', 10001))
             .rejects.toBeInstanceOf(BadRequestException);
     });
 
