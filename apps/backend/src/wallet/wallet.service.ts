@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
-import { Wallet } from './schemas/wallet.schema';
+import { WalletAccount } from './schemas/wallet.schema';
 import { Transaction, TransactionType, PaymentMethod } from './schemas/transaction.schema';
 import { Escrow } from './schemas/escrow.schema';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -9,14 +9,14 @@ import { NotificationsService } from '../notifications/notifications.service';
 @Injectable()
 export class WalletService {
     constructor(
-        @InjectModel(Wallet.name) private walletModel: Model<Wallet>,
+        @InjectModel(WalletAccount.name) private walletModel: Model<WalletAccount>,
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
         @InjectConnection() private readonly connection: Connection,
         private readonly notificationsService: NotificationsService,
     ) { }
 
-    async getOrCreateWallet(userId: string): Promise<Wallet> {
+    async getOrCreateWallet(userId: string): Promise<WalletAccount> {
         if (!userId) throw new BadRequestException('User ID is required');
 
         // Ensure we use ObjectId if it's a valid hex string, 
@@ -393,7 +393,7 @@ export class WalletService {
         return await this.transactionModel.find({ userId: id }).sort({ createdAt: -1 });
     }
 
-    async getWalletStats(userId: string): Promise<Wallet> {
+    async getWalletStats(userId: string): Promise<WalletAccount> {
         await this.refreshDailyFreeAICredits(userId);
         return await this.getOrCreateWallet(userId);
     }
