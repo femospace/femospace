@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Req, UseGuards, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, UseGuards, BadRequestException } from '@nestjs/common';
 import { WalletService } from './wallet.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
@@ -46,8 +46,8 @@ export class WalletController {
     }
 
     @Post('withdraw')
-    async requestWithdrawal() {
-        throw new ServiceUnavailableException('Withdrawals are disabled until a secure payout provider and admin approval workflow are configured');
+    async requestWithdrawal(@Req() req: any, @Body() body: { amount: number; method: string; details: any }) {
+        return await this.walletService.requestWithdrawal(req.user.userId, body.amount, body.method as any, body.details);
     }
 
     @Post('escrow/release')
