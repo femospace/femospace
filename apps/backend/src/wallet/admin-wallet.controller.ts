@@ -139,7 +139,7 @@ export class AdminWalletController {
         method: purchase.paymentMethod,
         referenceId: purchase.transactionId || String(purchase._id),
         description: 'VIP subscription payment · ' + Number(purchase.durationMonths || 1) + ' month(s)',
-        metadata: { proofUrl: purchase.proofUrl, isIntroOffer: purchase.isIntroOffer, accountIds: purchase.accountIds, reviewReason: purchase.reviewReason },
+        metadata: { proofUrl: purchase.proofUrl, paymentUrl: purchase.paymentUrl || purchase.proofUrl, proofFileUrl: purchase.proofFileUrl, isIntroOffer: purchase.isIntroOffer, accountIds: purchase.accountIds, reviewReason: purchase.reviewReason },
         recordSource: 'vip',
       })),
     ].filter((tx: any) => {

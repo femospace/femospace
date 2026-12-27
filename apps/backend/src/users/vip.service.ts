@@ -75,13 +75,14 @@ export class VipService {
     async buyVip(userId: string, buyVipDto: BuyVipDto & { accountIds?: string[] }): Promise<VipPurchaseDocument> {
         const user = await this.userModel.findById(userId);
         if (!user) throw new NotFoundException('User not found');
-        const { durationMonths, paymentMethod, transactionId, proofUrl } = buyVipDto;
+        const { durationMonths, paymentMethod, transactionId, proofUrl, paymentUrl, proofFileUrl } = buyVipDto;
         const accountIds = await this.validateAccountIds(userId, buyVipDto.accountIds || ['profile']);
         if (durationMonths !== 1) throw new BadRequestException('VIP subscriptions are monthly only.');
         const { amount, isIntroOffer } = await this.reservePrice(userId);
         const purchase = new this.vipPurchaseModel({
             userId: new Types.ObjectId(userId), amount: amount * accountIds.length, accountIds, paymentMethod,
-            transactionId: transactionId || undefined, proofUrl: proofUrl || undefined,
+            transactionId: transactionId || undefined, proofUrl: proofUrl || paymentUrl || proofFileUrl || undefined,
+            paymentUrl: paymentUrl || proofUrl || undefined, proofFileUrl: proofFileUrl || undefined,
             durationMonths: 1, isIntroOffer,
             ...(isIntroOffer ? { introOfferKey: userId } : {}),
             status: 'pending',

@@ -28,7 +28,12 @@ export class VipController {
     @Post('buy')
     async buyVip(@Req() req: any, @Body() buyVipDto: BuyVipDto & { accountIds?: string[] }) {
         if (buyVipDto.paymentMethod === 'stripe') throw new BadRequestException('Use secure Stripe checkout');
-        if (!buyVipDto.proofUrl || !/^https:\/\//i.test(buyVipDto.proofUrl)) throw new BadRequestException('Payment proof URL is required');
+        const paymentUrl = String(buyVipDto.paymentUrl || buyVipDto.proofUrl || '').trim();
+        const proofFileUrl = String(buyVipDto.proofFileUrl || '').trim();
+        if ((!paymentUrl || !/^https:\/\//i.test(paymentUrl)) && (!proofFileUrl || !/^https:\/\//i.test(proofFileUrl))) throw new BadRequestException('Enter a secure payment URL or upload a receipt file.');
+        buyVipDto.paymentUrl = paymentUrl;
+        buyVipDto.proofFileUrl = proofFileUrl;
+        buyVipDto.proofUrl = paymentUrl || proofFileUrl;
         const purchase = await this.vipService.buyVip(req.user.userId, buyVipDto);
         return { success: true, message: 'Payment submitted; awaiting admin confirmation.', data: purchase };
     }

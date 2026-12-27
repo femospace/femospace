@@ -22,4 +22,12 @@ export class BuyVipDto {
     @IsOptional()
     @IsString()
     proofUrl?: string;
+
+    @IsOptional()
+    @IsString()
+    paymentUrl?: string;
+
+    @IsOptional()
+    @IsString()
+    proofFileUrl?: string;
 }
