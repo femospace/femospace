@@ -5,102 +5,99 @@ import Stripe from 'stripe';
 
 @Injectable()
 export class PaymentService {
+    private readonly stripePublicKey: string;
     private readonly stripeSecretKey: string;
-    private readonly stripeWebhookSecret: string;
-    private readonly stripe?: Stripe;
+    private readonly stripe: Stripe | null;
 
     constructor(
         private readonly walletService: WalletService,
-        private readonly configService: ConfigService,
+        private readonly configService: ConfigService
     ) {
+        this.stripePublicKey = this.configService.get<string>('STRIPE_PUBLISHABLE_KEY') || '';
         this.stripeSecretKey = this.configService.get<string>('STRIPE_SECRET_KEY') || '';
-        this.stripeWebhookSecret = this.configService.get<string>('STRIPE_WEBHOOK_SECRET') || '';
-        if (this.stripeSecretKey) {
-            this.stripe = new Stripe(this.stripeSecretKey, { apiVersion: '2025-02-24-preview' as any });
-        }
+        this.stripe = this.stripeSecretKey ? new Stripe(this.stripeSecretKey, { apiVersion: '2025-02-24-preview' as any }) : null;
     }
 
     getBankDetails() {
-        const bankName = this.configService.get<string>('BANK_NAME');
-        const accountName = this.configService.get<string>('BANK_ACCOUNT_NAME');
-        const accountNumber = this.configService.get<string>('BANK_ACCOUNT_NUMBER');
-        if (!bankName || !accountName || !accountNumber) {
-            throw new ServiceUnavailableException('Bank transfer details are not configured. Please contact support.');
-        }
-        return {
-            bankName,
-            accountName,
-            accountNumber,
-            branch: this.configService.get<string>('BANK_BRANCH') || '',
-            swiftCode: this.configService.get<string>('BANK_SWIFT_CODE') || '',
-            instructions: 'Include your FemoSpace transaction reference. Funds are credited only after manual verification.',
-        };
+        const bankName = this.configService.get<string>('FEMO_BANK_NAME') || '';
+        const accountName = this.configService.get<string>('FEMO_BANK_ACCOUNT_NAME') || '';
+        const accountNumber = this.configService.get<string>('FEMO_BANK_ACCOUNT_NUMBER') || '';
+        const configured = !!(bankName && accountName && accountNumber);
+        return { configured, bankName: configured ? bankName : null, accountName: configured ? accountName : null, accountNumber: configured ? accountNumber : null, branch: this.configService.get<string>('FEMO_BANK_BRANCH') || null, swiftCode: this.configService.get<string>('FEMO_BANK_SWIFT') || null, instructions: configured ? 'Include your Femo ID or transaction reference when making the transfer.' : 'Bank transfer details are awaiting secure configuration.' };
     }
 
+    getSupportedMethods() {
+        const bank = this.getBankDetails();
+        return [
+            { id: 'stripe', name: 'Visa / Mastercard', icon: 'credit-card', enabled: !!this.stripeSecretKey, setupRequired: !this.stripeSecretKey },
+            { id: 'paypal', name: 'PayPal', icon: 'paypal', enabled: false, setupRequired: true },
+            { id: 'binance', name: 'Binance Pay', icon: 'bitcoin', enabled: false, setupRequired: true },
+            { id: 'skrill', name: 'Skrill', icon: 'wallet', enabled: false, setupRequired: true },
+            { id: 'bank-transfer', name: 'Direct Bank Transfer', icon: 'bank', enabled: bank.configured, setupRequired: !bank.configured },
+            { id: 'payoneer', name: 'Payoneer', icon: 'check-circle', enabled: false, setupRequired: true },
+        ];
+    }
+
+    /**
+     * Stripe Checkout Session creation structure.
+     */
     async createStripeSession(userId: string, amount: number) {
-        if (!Number.isFinite(amount) || amount < 1 || amount > 5000) {
-            throw new BadRequestException('Deposit amount must be between 1 and 5000 USD');
-        }
-        if (!this.stripe) throw new ServiceUnavailableException('Stripe payments are not configured');
-        if (!this.stripeWebhookSecret) throw new ServiceUnavailableException('Stripe deposits are disabled until webhook signature verification is configured');
+        if (!this.stripe || !this.stripeSecretKey) throw new ServiceUnavailableException('Stripe is not configured yet. Add provider credentials to enable card payments.');
+        if (!Number.isFinite(amount) || amount < 1 || amount > 10000) throw new BadRequestException('Deposit amount must be between 1 and 10,000 USD');
         try {
-            const frontendUrl = this.configService.get<string>('FRONTEND_URL');
-            if (!frontendUrl) throw new ServiceUnavailableException('Frontend return URL is not configured');
             const session = await this.stripe.checkout.sessions.create({
                 payment_method_types: ['card'],
-                line_items: [{
-                    price_data: {
-                        currency: 'usd',
-                        product_data: { name: 'Femo Wallet Deposit' },
-                        unit_amount: Math.round(amount * 100),
+                line_items: [
+                    {
+                        price_data: {
+                            currency: 'usd',
+                            product_data: {
+                                name: 'Femo Wallet Deposit',
+                                description: `Funding account for user ${userId}`,
+                            },
+                            unit_amount: Math.round(amount * 100), // Stripe uses cents
+                        },
+                        quantity: 1,
                     },
-                    quantity: 1,
-                }],
+                ],
                 mode: 'payment',
-                success_url: `${frontendUrl}/wallet?deposit=success`,
-                cancel_url: `${frontendUrl}/wallet?deposit=cancelled`,
-                metadata: { userId, type: 'wallet_deposit' },
+                success_url: `${this.configService.get('FRONTEND_URL')}/wallet?deposit=success`,
+                cancel_url: `${this.configService.get('FRONTEND_URL')}/wallet?deposit=cancelled`,
+                metadata: {
+                    userId,
+                    amount: amount.toString(),
+                    type: 'wallet_deposit',
+                },
             });
-            if (!session.url) throw new InternalServerErrorException('Stripe did not return a checkout URL');
-            return { url: session.url, sessionId: session.id };
+
+            return {
+                url: session.url,
+                sessionId: session.id,
+            };
         } catch (error) {
-            if (error instanceof ServiceUnavailableException || error instanceof BadRequestException) throw error;
-            throw new InternalServerErrorException('Unable to create Stripe checkout session');
+            throw new InternalServerErrorException(`Stripe Session Error: ${error.message}`);
         }
     }
 
-    async createPayPalOrder(_userId: string, _amount: number) {
-        throw new ServiceUnavailableException('PayPal is disabled until live credentials and webhook verification are configured');
+    /**
+     * PayPal Order creation.
+     */
+    async createPayPalOrder(userId: string, amount: number) {
+        throw new ServiceUnavailableException('PayPal requires API credentials and verified webhook configuration before activation.');
     }
 
-    async createBinanceOrder(_userId: string, _amount: number) {
-        throw new ServiceUnavailableException('Binance Pay is disabled until live credentials and webhook verification are configured');
+    /**
+     * Binance Pay Order creation.
+     */
+    async createBinanceOrder(userId: string, amount: number) {
+        throw new ServiceUnavailableException('Binance Pay requires API credentials and verified webhook configuration before activation.');
     }
 
-    async handleStripeWebhook(rawBody: Buffer, signature: string) {
-        if (!this.stripe || !this.stripeWebhookSecret) {
-            throw new ServiceUnavailableException('Stripe webhook verification is not configured');
-        }
-        if (!signature || !rawBody) throw new BadRequestException('Stripe signature and raw request body are required');
-        let event: Stripe.Event;
-        try {
-            event = this.stripe.webhooks.constructEvent(rawBody, signature, this.stripeWebhookSecret);
-        } catch {
-            throw new BadRequestException('Invalid Stripe webhook signature');
-        }
-        if (event.type === 'checkout.session.completed') {
-            const checkout = event.data.object as Stripe.Checkout.Session;
-            if (checkout.payment_status !== 'paid' || checkout.metadata?.type !== 'wallet_deposit' ||
-                !checkout.metadata.userId || !checkout.id || !checkout.amount_total) {
-                return { received: true, credited: false };
-            }
-            const amount = checkout.amount_total / 100;
-            if (checkout.currency !== 'usd' || amount < 1 || amount > 5000) {
-                throw new BadRequestException('Stripe payment amount or currency is invalid');
-            }
-            await this.walletService.creditVerifiedStripeDeposit(checkout.metadata.userId, amount, event.id, checkout.id);
-            return { received: true, credited: true };
-        }
-        return { received: true, ignored: true };
+    /**
+     * Handle Webhooks (Stripe/PayPal/Binance)
+     * This is where funds are actually added to the wallet once payment is verified.
+     */
+    async handleWebhook(provider: string, payload: any) {
+        throw new ServiceUnavailableException(provider + ' webhook processing is not enabled until signature verification and idempotent event handling are configured.');
     }
 }
