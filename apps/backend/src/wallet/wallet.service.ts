@@ -325,6 +325,48 @@ export class WalletService {
         }
     }
 
+    async requestWithdrawal(userId: string, amount: number, method: PaymentMethod, details: any): Promise<Transaction> {
+        if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0 || amount > 5000) {
+            throw new BadRequestException('Withdrawal amount must be between 0 and 5000 USD');
+        }
+        if (method !== 'bank-transfer') {
+            throw new BadRequestException('This payout method is not enabled until its provider integration is verified');
+        }
+        const accountName = String(details?.accountName || '').trim();
+        const accountNumber = String(details?.accountNumber || '').trim();
+        const bankName = String(details?.bankName || '').trim();
+        if (accountName.length < 2 || accountNumber.length < 4 || bankName.length < 2) {
+            throw new BadRequestException('Bank name, account name and account number are required');
+        }
+        const session = await this.connection.startSession();
+        let transaction: Transaction | null = null;
+        try {
+            await session.withTransaction(async () => {
+                const id = new Types.ObjectId(userId);
+                const wallet = await this.walletModel.findOneAndUpdate(
+                    { userId: id, availableBalance: { $gte: amount }, withdrawableBalance: { $gte: amount } },
+                    { $inc: { availableBalance: -amount, withdrawableBalance: -amount, pendingBalance: amount } },
+                    { new: true, session },
+                );
+                if (!wallet) throw new BadRequestException('Insufficient withdrawable wallet balance');
+                const [created] = await this.transactionModel.create([{
+                    userId: id,
+                    type: 'withdraw',
+                    amount,
+                    method: 'bank-transfer',
+                    description: 'Withdrawal request awaiting admin review',
+                    metadata: { payoutDetails: { bankName, accountName, accountNumber, branch: String(details?.branch || '').trim(), swiftCode: String(details?.swiftCode || '').trim(), country: String(details?.country || '').trim() } },
+                    status: 'pending',
+                }], { session });
+                transaction = created;
+            });
+            if (!transaction) throw new BadRequestException('Withdrawal request could not be recorded');
+            return transaction;
+        } finally {
+            await session.endSession();
+        }
+    }
+
     async getTransactions(userId: string): Promise<Transaction[]> {
         const id = Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : userId;
         return await this.transactionModel.find({ userId: id }).sort({ createdAt: -1 });
