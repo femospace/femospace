@@ -72,15 +72,19 @@ export class AdminWalletController {
         { $group: { _id: { currency: { $ifNull: ['$currency', 'USD'] }, type: '$type' }, amount: { $sum: '$amount' }, count: { $sum: 1 } } },
       ]).exec(),
       this.transactions.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]).exec(),
-      this.transactions.find().sort({ createdAt: -1 }).limit(20).populate('userId', 'username femoId femoMail email profile.firstName profile.lastName').lean().exec(),
+      this.transactions.find().sort({ createdAt: -1 }).limit(20).lean().exec(),
     ]);
     const [walletCount, transactionCount, totals, statuses, recent] = results.map((result, index) =>
       result.status === 'fulfilled' ? result.value : (index < 2 ? 0 : []),
     );
+    const recentIds = (recent || []).map((tx: any) => tx.userId).filter((id: any) => Types.ObjectId.isValid(String(id)));
+    const recentUsers = recentIds.length ? await this.users.find({ _id: { $in: recentIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean() : [];
+    const usersById = new Map(recentUsers.map((user: any) => [String(user._id), user]));
+    const recentWithUsers = (recent || []).map((tx: any) => ({ ...tx, userId: usersById.get(String(tx.userId)) || tx.userId }));
     const warnings = results.flatMap((result, index) =>
       result.status === 'rejected' ? [{ section: ['walletCount', 'transactionCount', 'totals', 'statuses', 'recent'][index], message: 'Some overview data could not be loaded.' }] : [],
     );
-    return { success: true, data: { walletCount, transactionCount, totals, statuses, recent, warnings } };
+    return { success: true, data: { walletCount, transactionCount, totals, statuses, recent: recentWithUsers, warnings } };
   }
 
   @Get('transactions')
@@ -99,11 +103,18 @@ export class AdminWalletController {
       if (Types.ObjectId.isValid(search)) clauses.push({ _id: new Types.ObjectId(search) });
       filter.$or = clauses;
     }
+    // Avoid Mongoose populate here: production has legacy Transaction model
+    // registrations whose runtime schema may not expose userId for populate.
+    // Resolve user profiles explicitly so transaction history remains readable.
     const [items, total] = await Promise.all([
-      this.transactions.find(filter).sort({ createdAt: -1 }).skip((p - 1) * take).limit(take).populate('userId', 'username femoId femoMail email profile.firstName profile.lastName').lean(),
-      this.transactions.countDocuments(filter),
+      this.transactions.find(filter).sort({ createdAt: -1 }).skip((p - 1) * take).limit(take).lean().exec(),
+      this.transactions.countDocuments(filter).exec(),
     ]);
-    return { success: true, data: items, pagination: { page: p, limit: take, total, pages: Math.ceil(total / take) } };
+    const userIds = items.map((tx: any) => tx.userId).filter((id: any) => Types.ObjectId.isValid(String(id)));
+    const relatedUsers = userIds.length ? await this.users.find({ _id: { $in: userIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean().exec() : [];
+    const usersById = new Map(relatedUsers.map((user: any) => [String(user._id), user]));
+    const populatedItems = items.map((tx: any) => ({ ...tx, userId: usersById.get(String(tx.userId)) || tx.userId }));
+    return { success: true, data: populatedItems, pagination: { page: p, limit: take, total, pages: Math.ceil(total / take) } };
   }
 
   @Get('wallets')
