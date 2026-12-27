@@ -124,11 +124,9 @@ export class AdminWalletController {
       }
       vipFilter.$or = clauses;
     }
-    const [walletItems, vipItems, walletTotal, vipTotal] = await Promise.all([
+    const [walletItems, vipItems] = await Promise.all([
       includeWallet ? this.transactions.find(walletFilter).sort({ createdAt: -1 }).lean().exec() : Promise.resolve([]),
       includeVip ? this.vipPurchases.find(vipFilter).sort({ createdAt: -1 }).lean().exec() : Promise.resolve([]),
-      includeWallet ? this.transactions.countDocuments(walletFilter).exec() : Promise.resolve(0),
-      includeVip ? this.vipPurchases.countDocuments(vipFilter).exec() : Promise.resolve(0),
     ]);
     const combined = [
       ...walletItems.map((tx: any) => ({ ...tx, recordSource: 'wallet' })),
