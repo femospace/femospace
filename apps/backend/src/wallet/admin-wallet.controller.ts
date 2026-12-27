@@ -7,6 +7,7 @@ import { Wallet } from './schemas/wallet.schema';
 import { Transaction } from './schemas/transaction.schema';
 import { AdminStaff } from '../admin/schemas/admin-staff.schema';
 import { User } from '../users/schemas/user.schema';
+import { VipPurchase } from '../users/schemas/vip-purchase.schema';
 
 @Controller('wallet/admin')
 @UseGuards(JwtAuthGuard)
@@ -17,6 +18,7 @@ export class AdminWalletController {
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
     @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaff>,
     @InjectModel(User.name) private readonly users: Model<User>,
+    @InjectModel(VipPurchase.name) private readonly vipPurchases: Model<VipPurchase>,
   ) {}
 
   private async assertAdmin(req: any) {
@@ -107,10 +109,51 @@ export class AdminWalletController {
     // Avoid Mongoose populate here: production has legacy Transaction model
     // registrations whose runtime schema may not expose userId for populate.
     // Resolve user profiles explicitly so transaction history remains readable.
-    const [items, total] = await Promise.all([
-      this.transactions.find(filter).sort({ createdAt: -1 }).skip((p - 1) * take).limit(take).lean().exec(),
-      this.transactions.countDocuments(filter).exec(),
+    const walletFilter = { ...filter };
+    if (type === 'vip') delete walletFilter.type;
+    const includeWallet = type !== 'vip';
+    const includeVip = type === 'all' || type === 'vip';
+    const vipFilter: any = {};
+    if (status !== 'all') vipFilter.status = status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : status;
+    if (search) {
+      const clauses: any[] = [{ transactionId: new RegExp(search, 'i') }];
+      if (Types.ObjectId.isValid(search)) clauses.push({ _id: new Types.ObjectId(search) });
+      if (filter.$or) {
+        const vipUserIds = users.length ? users.map((u: any) => u._id) : [];
+        if (vipUserIds.length) clauses.push({ userId: { $in: vipUserIds } });
+      }
+      vipFilter.$or = clauses;
+    }
+    const [walletItems, vipItems, walletTotal, vipTotal] = await Promise.all([
+      includeWallet ? this.transactions.find(walletFilter).sort({ createdAt: -1 }).lean().exec() : Promise.resolve([]),
+      includeVip ? this.vipPurchases.find(vipFilter).sort({ createdAt: -1 }).lean().exec() : Promise.resolve([]),
+      includeWallet ? this.transactions.countDocuments(walletFilter).exec() : Promise.resolve(0),
+      includeVip ? this.vipPurchases.countDocuments(vipFilter).exec() : Promise.resolve(0),
     ]);
+    const combined = [
+      ...walletItems.map((tx: any) => ({ ...tx, recordSource: 'wallet' })),
+      ...vipItems.map((purchase: any) => ({
+        ...purchase,
+        type: 'vip',
+        status: purchase.status === 'completed' ? 'completed' : purchase.status === 'failed' ? 'failed' : 'pending',
+        method: purchase.paymentMethod,
+        referenceId: purchase.transactionId || String(purchase._id),
+        description: 'VIP subscription payment · ' + Number(purchase.durationMonths || 1) + ' month(s)',
+        metadata: { proofUrl: purchase.proofUrl, isIntroOffer: purchase.isIntroOffer, accountIds: purchase.accountIds, reviewReason: purchase.reviewReason },
+        recordSource: 'vip',
+      })),
+    ].filter((tx: any) => {
+      if (status !== 'all' && tx.status !== status) return false;
+      if (type !== 'all' && tx.type !== type) return false;
+      if (search) {
+        const haystack = [tx.referenceId, tx.transactionId, tx.description, tx._id].map((v: any) => String(v || '')).join(' ').toLowerCase();
+        const userMatch = users.some((u: any) => String(u._id) === String(tx.userId));
+        if (!haystack.includes(search.toLowerCase()) && !userMatch) return false;
+      }
+      return true;
+    }).sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    const total = combined.length;
+    const items = combined.slice((p - 1) * take, p * take);
     const userIds = items.map((tx: any) => tx.userId).filter((id: any) => Types.ObjectId.isValid(String(id)));
     const relatedUsers = userIds.length ? await this.users.find({ _id: { $in: userIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean().exec() : [];
     const usersById = new Map(relatedUsers.map((user: any) => [String(user._id), user]));
