@@ -7,10 +7,12 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { AdminStaff, AdminStaffSchema } from '../admin/schemas/admin-staff.schema';
 import { WalletService } from './wallet.service';
 import { WalletController } from './wallet.controller';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { AdminWalletController } from './admin-wallet.controller';
 
 @Module({
     imports: [
+        NotificationsModule,
         MongooseModule.forFeature([
             { name: Wallet.name, schema: WalletSchema },
             { name: Transaction.name, schema: TransactionSchema },
