@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types } from 'mongoose';
 import { InjectConnection } from '@nestjs/mongoose';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { Wallet } from './schemas/wallet.schema';
+import { WalletAccount } from './schemas/wallet.schema';
 import { Transaction } from './schemas/transaction.schema';
 import { AdminStaff } from '../admin/schemas/admin-staff.schema';
 import { User } from '../users/schemas/user.schema';
@@ -14,7 +14,7 @@ import { VipPurchase } from '../users/schemas/vip-purchase.schema';
 export class AdminWalletController {
   constructor(
     @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Wallet.name) private readonly wallets: Model<Wallet>,
+    @InjectModel(WalletAccount.name) private readonly wallets: Model<WalletAccount>,
     @InjectModel(Transaction.name) private readonly transactions: Model<Transaction>,
     @InjectModel(AdminStaff.name) private readonly staff: Model<AdminStaff>,
     @InjectModel(User.name) private readonly users: Model<User>,
@@ -183,8 +183,8 @@ export class AdminWalletController {
     const items = walletItems.map((wallet: any) => ({
       ...wallet,
       userId: usersById.get(String(wallet.userId)) || wallet.userId,
-      availableBalance: Number(wallet.availableBalance || 0),
-      withdrawableBalance: Number(wallet.withdrawableBalance || 0),
+      availableBalance: Number(wallet.availableBalance ?? wallet.cashBalance ?? 0),
+      withdrawableBalance: Number(wallet.withdrawableBalance ?? wallet.cashBalance ?? 0),
       pendingBalance: Number(wallet.pendingBalance || 0),
       escrowBalance: Number(wallet.escrowBalance || 0),
       currency: wallet.currency || 'USD',
