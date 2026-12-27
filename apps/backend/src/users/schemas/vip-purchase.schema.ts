@@ -40,6 +40,12 @@ export class VipPurchase {
     proofUrl?: string;
 
     @Prop()
+    paymentUrl?: string;
+
+    @Prop()
+    proofFileUrl?: string;
+
+    @Prop()
     reviewReason?: string;
 
     @Prop()
