@@ -29,6 +29,7 @@ const PERSONNEL_SERVICE_CATEGORIES = [
   'Finance & Accounting', 'Human Resources', 'Legal & Compliance',
   'KYC & Verification', 'Security', 'Operations', 'Quality Assurance',
   'Data & Analytics', 'Creator Partnerships', 'Sales & Business Development',
+  'Cleaning & Janitorial Services',
 ] as const;
 
 
