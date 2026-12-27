@@ -2,6 +2,7 @@ import { BadRequestException, Controller, Post, UseInterceptors, UploadedFile, U
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { randomBytes } from 'crypto';
+import * as fs from 'fs';
 import { extname } from 'path';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { Response } from 'express';
@@ -20,6 +21,47 @@ const MIME_EXTENSIONS: Record<string, string> = {
 
 @Controller('upload')
 export class StorageController {
+
+    @Post('payment-proof')
+    @UseGuards(JwtAuthGuard)
+    @UseInterceptors(FileInterceptor('file', {
+        limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+        fileFilter: (_req: any, file: any, cb: any) => {
+            const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+            const extensions: Record<string, string> = {
+                'image/jpeg': '.jpg',
+                'image/png': '.png',
+                'image/webp': '.webp',
+                'application/pdf': '.pdf',
+            };
+            if (!extensions[file.mimetype] || extname(file.originalname).toLowerCase() !== extensions[file.mimetype]) {
+                return cb(new BadRequestException('Payment proof must be a valid JPG, PNG, WebP or PDF file.'), false);
+            }
+            cb(null, true);
+        },
+        storage: diskStorage({
+            destination: (_req: any, _file: any, cb: any) => {
+                const destination = './uploads/payment-proofs';
+                fs.mkdirSync(destination, { recursive: true });
+                cb(null, destination);
+            },
+            filename: (_req: any, file: any, cb: any) => {
+                const extension = MIME_EXTENSIONS[file.mimetype];
+                cb(null, `${randomBytes(16).toString('hex')}${extension}`);
+            },
+        }),
+    }))
+    uploadPaymentProof(@UploadedFile() file: any) {
+        if (!file) throw new BadRequestException('A payment proof file is required.');
+        const apiUrl = (process.env.BACKEND_URL || 'https://femospace.onrender.com').replace(/\\/$/, '');
+        return {
+            url: `${apiUrl}/uploads/payment-proofs/${file.filename}`,
+            originalName: file.originalname,
+            mimetype: file.mimetype,
+            size: file.size,
+        };
+    }
+
     @Post('file')
     @UseGuards(JwtAuthGuard)
     @UseInterceptors(FileInterceptor('file', {
