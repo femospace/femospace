@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, Model, Types } from 'mongoose';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
 import { Wallet } from './schemas/wallet.schema';
 import { Transaction, TransactionType, PaymentMethod } from './schemas/transaction.schema';
 import { Escrow } from './schemas/escrow.schema';
@@ -11,7 +11,6 @@ export class WalletService {
         @InjectModel(Wallet.name) private walletModel: Model<Wallet>,
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
-        @InjectConnection() private readonly connection: Connection,
     ) { }
 
     async getOrCreateWallet(userId: string): Promise<Wallet> {
@@ -68,261 +67,93 @@ export class WalletService {
      * For the manual Bank Transfer, it will start with 'pending' status.
      */
     async deposit(userId: string, amount: number, method: PaymentMethod, referenceId?: string): Promise<any> {
-        if (!Number.isFinite(amount) || amount <= 0 || amount > 5000) {
-            throw new BadRequestException('Deposit amount must be between 0 and 5000 USD');
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 10000) {
+            throw new BadRequestException('Deposit amount must be greater than zero and no more than 10,000');
         }
+        // Direct API calls must never credit balances without a verified provider event.
+        // Bank transfer remains pending until an administrator verifies the submitted proof.
         if (method !== 'bank-transfer') {
-            throw new BadRequestException('Deposits are credited only after verified payment-provider confirmation');
+            throw new BadRequestException('External payment deposits can only be credited after verified provider webhook processing.');
         }
-        await this.getOrCreateWallet(userId);
+        const wallet = await this.getOrCreateWallet(userId);
         const transaction = await this.recordTransaction(
             userId, 'deposit', amount, method, referenceId,
-            'Bank transfer submitted; awaiting manual verification', {}, 'pending'
+            'Manual bank transfer awaiting admin verification', {}, 'pending'
         );
-        return { transaction, status: 'pending', message: 'Funds will be credited after verification' };
+        return { wallet, transaction };
     }
 
     /**
      * Marketplace Escrow: Holds buyer funds when an order is placed.
      */
     async holdInEscrow(buyerId: string, sellerId: string, amount: number, orderId: string): Promise<Escrow> {
-        if (!Types.ObjectId.isValid(buyerId) || !Types.ObjectId.isValid(sellerId) || !Types.ObjectId.isValid(orderId)) {
-            throw new BadRequestException('Invalid buyer, seller, or order identifier');
-        }
-        if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Escrow amount must be positive');
+        const buyerWallet = await this.getOrCreateWallet(buyerId);
 
-        const session = await this.connection.startSession();
-        try {
-            await session.withTransaction(async () => {
-                const buyerObjectId = new Types.ObjectId(buyerId);
-                const sellerObjectId = new Types.ObjectId(sellerId);
-                const buyerWallet = await this.walletModel.findOneAndUpdate(
-                    { userId: buyerObjectId, availableBalance: { $gte: amount } },
-                    { $inc: { availableBalance: -amount, escrowBalance: amount } },
-                    { new: true, session },
-                );
-                if (!buyerWallet) throw new BadRequestException('Insufficient wallet balance');
-                const existing = await this.escrowModel.findOne({ orderId: new Types.ObjectId(orderId) }).session(session);
-                if (existing) throw new BadRequestException('Escrow already exists for this order');
-                const [escrow] = await this.escrowModel.create([{
-                    orderId: new Types.ObjectId(orderId),
-                    buyerId: buyerObjectId,
-                    sellerId: sellerObjectId,
-                    amount,
-                    status: 'held',
-                    releaseDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-                } as any], { session });
-                await this.transactionModel.create([{
-                    userId: buyerObjectId, type: 'escrow', amount, method: 'femo-wallet',
-                    referenceId: orderId, description: 'Purchase held in escrow', status: 'completed',
-                }], { session });
-            });
-            const persistedEscrow = await this.escrowModel.findOne({ orderId: new Types.ObjectId(orderId), status: 'held' }).exec();
-            if (!persistedEscrow) throw new BadRequestException('Escrow could not be created');
-            return persistedEscrow;
-        } finally {
-            await session.endSession();
+        if (buyerWallet.availableBalance < amount) {
+            throw new BadRequestException('Insufficient wallet balance');
         }
+
+        // Move from available to escrow balance
+        buyerWallet.availableBalance -= amount;
+        buyerWallet.escrowBalance += amount;
+        await buyerWallet.save();
+
+        // Create Escrow Record
+        const escrow = new this.escrowModel({
+            orderId,
+            buyerId,
+            sellerId,
+            amount,
+            status: 'held',
+            releaseDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Auto-release in 7 days
+        });
+
+        await escrow.save();
+        await this.recordTransaction(buyerId, 'escrow', amount, 'femo-wallet', orderId, 'Purchase held in escrow');
+
+        return escrow;
     }
 
-    async releaseEscrow(orderId: string, requesterId: string): Promise<void> {
-        if (!Types.ObjectId.isValid(orderId) || !Types.ObjectId.isValid(requesterId)) {
-            throw new BadRequestException('Invalid order or user identifier');
-        }
-        const session = await this.connection.startSession();
-        try {
-            await session.withTransaction(async () => {
-                const escrow = await this.escrowModel.findOneAndUpdate(
-                    {
-                        orderId: new Types.ObjectId(orderId),
-                        buyerId: new Types.ObjectId(requesterId),
-                        status: 'held',
-                    },
-                    { $set: { status: 'released' } },
-                    { new: true, session },
-                );
-                if (!escrow) {
-                    throw new NotFoundException('Active escrow for this order was not found or you are not authorized to release it');
-                }
+    /**
+     * Release Escrow: Buyer confirms delivery or auto-release timer is hit.
+     */
+    async releaseEscrow(orderId: string): Promise<void> {
+        const escrow = await this.escrowModel.findOne({ orderId, status: 'held' });
+        if (!escrow) throw new NotFoundException('No active escrow found for this order');
 
-                const buyerWallet = await this.walletModel.findOneAndUpdate(
-                    { userId: escrow.buyerId, escrowBalance: { $gte: escrow.amount } },
-                    { $inc: { escrowBalance: -escrow.amount } },
-                    { new: true, session },
-                );
-                if (!buyerWallet) throw new BadRequestException('Buyer escrow balance is inconsistent; release cancelled');
+        const sellerWallet = await this.getOrCreateWallet(escrow.sellerId.toString());
+        const buyerWallet = await this.getOrCreateWallet(escrow.buyerId.toString());
 
-                const sellerWallet = await this.walletModel.findOneAndUpdate(
-                    { userId: escrow.sellerId },
-                    { $inc: { availableBalance: escrow.amount } },
-                    { new: true, upsert: true, setDefaultsOnInsert: true, session },
-                );
-                if (!sellerWallet) throw new BadRequestException('Seller wallet could not be updated');
+        // Update Buyer Balance (Remove from escrow)
+        buyerWallet.escrowBalance -= escrow.amount;
+        await buyerWallet.save();
 
-                await this.transactionModel.create([
-                    {
-                        userId: escrow.buyerId, type: 'release', amount: escrow.amount,
-                        method: 'femo-wallet', referenceId: orderId,
-                        description: 'Funds released to seller', status: 'completed',
-                    },
-                    {
-                        userId: escrow.sellerId, type: 'purchase', amount: escrow.amount,
-                        method: 'femo-wallet', referenceId: orderId,
-                        description: 'Sales profit received', status: 'completed',
-                    },
-                ], { session });
-            });
-        } finally {
-            await session.endSession();
-        }
+        // Update Seller Balance (Add to pending first, move to withdrawable after review if needed)
+        sellerWallet.availableBalance += escrow.amount;
+        await sellerWallet.save();
+
+        // Update Escrow Status
+        escrow.status = 'released';
+        await escrow.save();
+
+        // Log release transaction for both
+        await this.recordTransaction(escrow.buyerId.toString(), 'release', escrow.amount, 'femo-wallet', orderId, 'Funds released to seller');
+        await this.recordTransaction(escrow.sellerId.toString(), 'purchase', escrow.amount, 'femo-wallet', orderId, 'Sales profit received');
     }
 
-    private readonly DAILY_FREE_AI_CREDITS = 8;
-
-    private utcDayKey(date = new Date()): string {
-        return date.toISOString().slice(0, 10);
-    }
-
-    private async refreshDailyFreeAICredits(userId: string): Promise<void> {
-        if (!Types.ObjectId.isValid(userId)) throw new BadRequestException('Invalid user ID for daily AI credits');
-
-        const id = new Types.ObjectId(userId);
-        const today = this.utcDayKey();
-        await this.getOrCreateWallet(userId);
-
-        // Use the native MongoDB collection here. Older wallet documents predate
-        // the AI-credit fields, and bypassing Mongoose update casting/strict mode
-        // ensures the daily allowance fields are actually persisted.
-        await this.walletModel.collection.updateOne(
-            { userId: id, dailyFreeAICreditsDate: { $ne: today } },
-            {
-                $set: {
-                    dailyFreeAICredits: this.DAILY_FREE_AI_CREDITS,
-                    dailyFreeAICreditsDate: today,
-                },
-            },
-        );
-
-        const wallet = await this.walletModel.collection.findOne(
-            { userId: id },
-            { projection: { dailyFreeAICredits: 1, dailyFreeAICreditsDate: 1 } },
-        );
-
-        if (
-            !wallet ||
-            wallet.dailyFreeAICreditsDate !== today ||
-            typeof wallet.dailyFreeAICredits !== 'number' ||
-            !Number.isFinite(wallet.dailyFreeAICredits) ||
-            wallet.dailyFreeAICredits < 0
-        ) {
-            throw new BadRequestException('Daily free AI credits could not be initialized. Please try again shortly.');
+    /**
+     * AI Credits logic: Deduct small amounts based on tool use.
+     */
+    async deductAICredits(userId: string, amount: number, toolName: string): Promise<void> {
+        const wallet = await this.getOrCreateWallet(userId);
+        if (wallet.availableBalance < amount) {
+            throw new BadRequestException(`Insufficient balance for AI Tool: ${toolName}`);
         }
-    }
 
-    async deductAICredits(userId: string, amount: number, toolName: string): Promise<'daily-free' | 'wallet'> {
-        if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0) {
-            throw new BadRequestException('Invalid AI credit charge');
-        }
-        await this.refreshDailyFreeAICredits(userId);
-        const session = await this.connection.startSession();
-        let source: 'daily-free' | 'wallet' = 'wallet';
-        try {
-            await session.withTransaction(async () => {
-                const id = new Types.ObjectId(userId);
-                const freeWallet = await this.walletModel.findOneAndUpdate(
-                    { userId: id, dailyFreeAICredits: { $gte: amount }, dailyFreeAICreditsDate: this.utcDayKey() },
-                    { $inc: { dailyFreeAICredits: -amount } },
-                    { new: true, session },
-                );
-                if (freeWallet) {
-                    source = 'daily-free';
-                } else {
-                    const paidWallet = await this.walletModel.findOneAndUpdate(
-                        { userId: id, availableBalance: { $gte: amount } },
-                        { $inc: { availableBalance: -amount } },
-                        { new: true, session },
-                    );
-                    if (!paidWallet) throw new BadRequestException(`Insufficient balance for AI Tool: ${toolName}. Your daily free AI credits may be used up.`);
-                    source = 'wallet';
-                }
-                await this.transactionModel.create([{
-                    userId: id, type: 'ai-credit', amount,
-                    method: 'femo-wallet', referenceId: toolName,
-                    description: `AI Usage: ${toolName}`,
-                    metadata: { category: 'ai-credit', toolName, source }, status: 'completed',
-                }], { session });
-            });
-            return source;
-        } finally {
-            await session.endSession();
-        }
-    }
+        wallet.availableBalance -= amount;
+        await wallet.save();
 
-    async refundAICredits(userId: string, amount: number, toolName: string, reason: string, source: 'daily-free' | 'wallet' = 'wallet'): Promise<void> {
-        if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0) {
-            throw new BadRequestException('Invalid AI credit refund');
-        }
-        const session = await this.connection.startSession();
-        try {
-            await session.withTransaction(async () => {
-                const id = new Types.ObjectId(userId);
-                const restoredFree = source === 'daily-free' ? await this.walletModel.findOneAndUpdate(
-                    { userId: id, dailyFreeAICreditsDate: this.utcDayKey() },
-                    { $inc: { dailyFreeAICredits: amount } },
-                    { new: true, session },
-                ) : null;
-                if (!restoredFree) {
-                    await this.walletModel.findOneAndUpdate(
-                        { userId: id },
-                        { $inc: { availableBalance: amount } },
-                        { new: true, upsert: true, setDefaultsOnInsert: true, session },
-                    );
-                }
-                await this.transactionModel.create([{
-                    userId: new Types.ObjectId(userId),
-                    type: 'refund',
-                    amount,
-                    method: 'femo-wallet',
-                    referenceId: `ai-refund:${new Types.ObjectId().toString()}`,
-                    description: `AI credit refund: ${toolName}`,
-                    metadata: { category: 'ai-credit-refund', toolName, reason, source },
-                    status: 'completed',
-                }], { session });
-            });
-        } finally {
-            await session.endSession();
-        }
-    }
-
-    async creditVerifiedStripeDeposit(userId: string, amount: number, stripeEventId: string, sessionId: string): Promise<void> {
-        if (!Types.ObjectId.isValid(userId) || !Number.isFinite(amount) || amount <= 0 || amount > 5000 || !stripeEventId || !sessionId) {
-            throw new BadRequestException('Invalid verified payment details');
-        }
-        const session = await this.connection.startSession();
-        try {
-            await session.withTransaction(async () => {
-                const existing = await this.transactionModel.findOne({ externalTransactionId: stripeEventId }).session(session);
-                if (existing) return;
-                await this.walletModel.findOneAndUpdate(
-                    { userId: new Types.ObjectId(userId) },
-                    { $inc: { availableBalance: amount } },
-                    { new: true, upsert: true, setDefaultsOnInsert: true, session },
-                );
-                await this.transactionModel.create([{
-                    userId: new Types.ObjectId(userId),
-                    type: 'deposit',
-                    amount,
-                    method: 'stripe',
-                    externalTransactionId: stripeEventId,
-                    referenceId: `stripe:${sessionId}`,
-                    description: 'Verified Stripe wallet deposit',
-                    status: 'completed',
-                    metadata: { stripeEventId, stripeSessionId: sessionId, provider: 'stripe' },
-                }], { session });
-            });
-        } finally {
-            await session.endSession();
-        }
+        await this.recordTransaction(userId, 'ai-credit', amount, 'femo-wallet', toolName, `AI Usage: ${toolName}`);
     }
 
     async getTransactions(userId: string): Promise<Transaction[]> {
@@ -331,7 +162,6 @@ export class WalletService {
     }
 
     async getWalletStats(userId: string): Promise<Wallet> {
-        await this.refreshDailyFreeAICredits(userId);
         return await this.getOrCreateWallet(userId);
     }
 }
