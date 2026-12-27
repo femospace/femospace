@@ -46,11 +46,14 @@ describe('PaymentService safety checks', () => {
     });
 
     it('does not publish placeholder bank account details', () => {
-        expect(() => service.getBankDetails()).toThrow(ServiceUnavailableException);
+        const details = service.getBankDetails();
+        expect(details.configured).toBe(false);
+        expect(details.bankName).toBeNull();
+        expect(details.accountNumber).toBeNull();
     });
 
     it('does not accept webhook payloads without configured signature verification', async () => {
-        await expect(service.handleStripeWebhook(Buffer.from('{}'), 'fake-signature'))
+        await expect(service.handleWebhook('stripe', Buffer.from('{}')))
             .rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 });
