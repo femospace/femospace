@@ -91,7 +91,7 @@ export class VipService {
             if (error?.code === 11000) throw new BadRequestException('Your first-month offer is already reserved or used.');
             throw error;
         }
-        // Notify the member immediately after the pending VIP payment is persisted.
+        // Notify the member after the pending VIP payment is safely persisted.
         try {
             await this.notificationModel.create({
                 userId: String(user._id),
@@ -333,7 +333,7 @@ export class VipService {
                     'Transaction ID: ' + String(purchase.transactionId || 'Not provided'),
                     'Submitted at: ' + new Date().toISOString(),
                     'Status: Pending Admin review',
-                ].join('\\n'),
+                ].join(String.fromCharCode(10)),
                 entityType: 'vip_purchase',
                 entityId: String(purchase._id),
                 priority: 'medium',
