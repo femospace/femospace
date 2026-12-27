@@ -31,8 +31,9 @@ export class WalletController {
     @Post('bank-transfer/proof')
     async submitBankTransferProof(@Req() req: any, @Body() body: { amount: number; proofUrl?: string; paymentUrl?: string; proofFileUrl?: string; reference: string }) {
         if (!Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 5000) throw new BadRequestException('Invalid deposit amount');
-        const paymentUrl = String(body.paymentUrl || body.proofUrl || '').trim();
         const proofFileUrl = String(body.proofFileUrl || '').trim();
+        const legacyProofUrl = String(body.proofUrl || '').trim();
+        const paymentUrl = String(body.paymentUrl || (legacyProofUrl && legacyProofUrl !== proofFileUrl && !legacyProofUrl.includes('/upload/payment-proof/') ? legacyProofUrl : '')).trim();
         if ((!paymentUrl || !/^https:\/\//i.test(paymentUrl) || paymentUrl.length > 2048) && (!proofFileUrl || !/^https:\/\//i.test(proofFileUrl) || proofFileUrl.length > 2048)) throw new BadRequestException('Enter a secure payment URL or upload a receipt file.');
         if (typeof body.reference !== 'string' || body.reference.trim().length < 3 || body.reference.length > 120) throw new BadRequestException('A valid bank reference is required');
         return await this.walletService.recordTransaction(
