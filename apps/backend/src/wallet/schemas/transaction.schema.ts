@@ -16,6 +16,7 @@ export class Transaction extends Document {
         required: true,
         enum: ['deposit', 'withdraw', 'purchase', 'escrow', 'release', 'refund', 'subscription', 'ai-credit'],
     })
+    // `deposit` is required for bank-transfer proof submissions and Admin review.
     type: TransactionType;
 
     @Prop({ required: true })
