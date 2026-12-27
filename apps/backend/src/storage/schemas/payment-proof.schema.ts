@@ -8,6 +8,9 @@ export class PaymentProof {
     @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
     userId: Types.ObjectId;
 
+    @Prop({ required: true, unique: true, index: true })
+    accessToken: string;
+
     @Prop({ required: true, enum: ['vip', 'wallet'], index: true })
     purpose: string;
 
