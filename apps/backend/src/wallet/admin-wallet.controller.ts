@@ -194,6 +194,68 @@ export class AdminWalletController {
     return { success: true, data: items, pagination: { page: p, limit: take, total, pages: Math.ceil(total / take) } };
   }
 
+  @Get('transactions/:id')
+  async transactionDetails(@Req() req: any, @Param('id') id: string) {
+    await this.assertAdmin(req);
+    if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid transaction id');
+    const tx: any = await this.transactions.findById(id).lean().exec();
+    if (!tx) throw new BadRequestException('Transaction not found');
+    const user: any = await this.users.findById(tx.userId).select('username femoId femoMail email profile.firstName profile.lastName profile.avatarUrl createdAt').lean();
+    const review = tx.metadata?.review || { reviewedById: tx.metadata?.reviewedById, reviewedByName: tx.metadata?.reviewedByName, reviewedAt: tx.metadata?.reviewedAt, decision: tx.metadata?.adminAdjustment ? 'admin adjustment' : tx.metadata?.adminTransfer ? 'admin transfer' : undefined, reason: tx.metadata?.reason };
+    let admin: any = null;
+    if (review.reviewedById && Types.ObjectId.isValid(String(review.reviewedById))) admin = await this.staff.findById(review.reviewedById).select('firstName lastName role department serviceNumber').lean();
+    return { success: true, data: { ...tx, user, admin, timeline: [
+      { event: 'submitted', at: tx.createdAt, by: user ? [user.profile?.firstName,user.profile?.lastName].filter(Boolean).join(' ') || user.username : 'User' },
+      ...(review.reviewedAt ? [{ event: review.decision || tx.status, at: review.reviewedAt, by: review.reviewedByName || (admin ? [admin.firstName,admin.lastName].filter(Boolean).join(' ') : 'Admin'), reason: review.reason || '' }] : []),
+      ...(tx.metadata?.reviewCancellation?.cancelledAt ? [{ event: 'review cancelled', at: tx.metadata.reviewCancellation.cancelledAt, by: tx.metadata.reviewCancellation.cancelledByName || 'Admin', reason: tx.metadata.reviewCancellation.reason || '' }] : []),
+    ] } };
+  }
+
+  @Post('transactions/:id/undo-review')
+  async undoTransactionReview(@Req() req: any, @Param('id') id: string, @Body() body: { reason: string }) {
+    const admin = await this.assertAdmin(req);
+    if (!Types.ObjectId.isValid(id) || !body?.reason?.trim()) throw new BadRequestException('A valid transaction and cancellation reason are required');
+    const adminName = [admin?.firstName, admin?.lastName].filter(Boolean).join(' ') || 'Admin';
+    const session = await this.connection.startSession(); let result: any;
+    try {
+      await session.withTransaction(async () => {
+        const tx: any = await this.transactions.findOne({ _id: id, status: { $in: ['completed','failed'] } }).session(session).lean();
+        if (!tx || !tx.metadata?.review?.decision) throw new BadRequestException('Only reviewed transactions can be cancelled');
+        if (tx.type === 'withdraw' && tx.status === 'completed') throw new BadRequestException('This withdrawal was already marked paid. Verify the external payment before changing its status.');
+        const ownerId = Types.ObjectId.isValid(String(tx.userId)) ? new Types.ObjectId(String(tx.userId)) : tx.userId;
+        if (tx.type === 'deposit' && tx.status === 'completed') {
+          const reversed = await this.wallets.updateOne({ userId: ownerId, availableBalance: { $gte: Number(tx.amount) }, withdrawableBalance: { $gte: Number(tx.amount) } }, { $inc: { availableBalance: -Number(tx.amount), withdrawableBalance: -Number(tx.amount) } }, { session });
+          if (!reversed.modifiedCount) throw new BadRequestException('The credited amount is no longer fully available; approval cannot safely be reversed.');
+        } else if (tx.type === 'withdraw' && tx.status === 'failed') {
+          const reserved = await this.wallets.updateOne({ userId: ownerId, availableBalance: { $gte: Number(tx.amount) }, withdrawableBalance: { $gte: Number(tx.amount) } }, { $inc: { availableBalance: -Number(tx.amount), withdrawableBalance: -Number(tx.amount), pendingBalance: Number(tx.amount) } }, { session });
+          if (!reserved.modifiedCount) throw new BadRequestException('Returned withdrawal funds are no longer available; rejection cannot safely be reversed.');
+        }
+        result = await this.transactions.findOneAndUpdate({ _id: id, status: tx.status }, { $set: { status: 'pending', metadata: { ...(tx.metadata || {}), review: null, reviewCancellation: { reason: body.reason.trim().slice(0,500), cancelledById: String(admin?._id), cancelledByName: adminName, cancelledAt: new Date(), previousStatus: tx.status } } } }, { new: true, session });
+        if (!result) throw new BadRequestException('Transaction review state changed; refresh and try again');
+      });
+      try { await this.notificationsService.createNotification({ userId: String(result.userId), type: 'wallet_transaction_review_cancelled', category: 'monetization', title: 'Wallet transaction review cancelled', message: 'Admin cancelled the previous review. The transaction is pending review again. Reason: ' + body.reason.trim(), entityType: 'wallet-transaction', entityId: String(result._id), priority: 'high' }); } catch (e) { console.error('Review cancellation notification failed', e); }
+      return { success: true, data: result };
+    } finally { await session.endSession(); }
+  }
+
+  @Post('transfer')
+  async transferToFemoId(@Req() req: any, @Body() body: { femoId: string | number; amount: number; reason: string }) {
+    const admin = await this.assertAdmin(req); const femoId = String(body?.femoId ?? '').trim(); const amount = Number(body?.amount); const reason = String(body?.reason ?? '').trim();
+    if (!/^\\d+$/.test(femoId) || !Number.isFinite(amount) || amount <= 0 || amount > 1000000 || !reason) throw new BadRequestException('A numeric Femo ID, valid amount and reason are required');
+    const user: any = await this.users.findOne({ femoId: Number(femoId) }).select('_id username femoId').lean();
+    if (!user) throw new BadRequestException('No user was found with that Femo ID');
+    const adminName = [admin?.firstName, admin?.lastName].filter(Boolean).join(' ') || 'Admin'; const session = await this.connection.startSession(); let result: any;
+    try { await session.withTransaction(async () => {
+      const ownerId = new Types.ObjectId(String(user._id));
+      const wallet = await this.wallets.findOneAndUpdate({ userId: ownerId }, { $inc: { availableBalance: amount, withdrawableBalance: amount }, $setOnInsert: { currency: 'USD' } }, { new: true, upsert: true, setDefaultsOnInsert: true, session, runValidators: true });
+      if (!wallet) throw new BadRequestException('Could not credit the user wallet');
+      const [transaction] = await this.transactions.create([{ userId: ownerId, type: 'transfer', amount, currency: wallet.currency || 'USD', method: 'femo-wallet', status: 'completed', referenceId: 'ADMIN-' + Date.now(), description: 'Admin Femo ID transfer: ' + reason, metadata: { adminTransfer: true, reason, recipientFemoId: user.femoId, recipientUsername: user.username, reviewedById: String(admin?._id), reviewedByName: adminName, reviewedAt: new Date() } }], { session });
+      result = { wallet, transaction };
+    });
+      try { await this.notificationsService.createNotification({ userId: String(user._id), type: 'wallet_admin_transfer', category: 'monetization', title: 'Money added to your FemoSpace Wallet', message: amount.toFixed(2) + ' ' + (result.wallet.currency || 'USD') + ' has been credited by Admin. Reason: ' + reason, entityType: 'wallet-transaction', entityId: String(result.transaction._id), priority: 'high' }); } catch (e) { console.error('Admin wallet transfer notification failed', e); }
+      return { success: true, data: result };
+    } finally { await session.endSession(); }
+  }
   @Post('transactions/:id/review')
   async reviewTransaction(@Req() req: any, @Param('id') id: string, @Body() body: { decision: 'approve'|'reject'; reason?: string }) {
     const admin = await this.assertAdmin(req);
@@ -314,7 +376,7 @@ export class AdminWalletController {
   async adjustWallet(@Req() req: any, @Param('userId') userId: string, @Body() body: { amount: number; direction: 'credit'|'debit'; reason: string }) {
     const admin = await this.assertAdmin(req);
     if (!Types.ObjectId.isValid(userId) || !Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 1000000 || !['credit','debit'].includes(body.direction) || !body.reason?.trim()) throw new BadRequestException('Valid amount, direction and reason are required');
-    const adminName = [admin?.profile?.firstName, admin?.profile?.lastName].filter(Boolean).join(' ') || admin?.username || 'Admin';
+    const adminName = [admin?.firstName || admin?.profile?.firstName, admin?.lastName || admin?.profile?.lastName].filter(Boolean).join(' ') || admin?.username || 'Admin';
     const session = await this.connection.startSession();
     let result: any;
     try {
@@ -333,6 +395,7 @@ export class AdminWalletController {
         }], { session });
         result = { wallet, transaction };
       });
+      try { await this.notificationsService.createNotification({ userId: String(userId), type: 'wallet_admin_adjustment', category: 'monetization', title: body.direction === 'credit' ? 'Wallet balance increased' : 'Wallet balance adjusted', message: 'Admin ' + (body.direction === 'credit' ? 'credited ' : 'deducted ') + Number(body.amount).toFixed(2) + ' ' + (result.wallet.currency || 'USD') + '. Reason: ' + body.reason.trim(), entityType: 'wallet-transaction', entityId: String(result.transaction._id), priority: 'high' }); } catch (e) { console.error('Wallet adjustment notification failed', e); }
       return { success: true, data: result };
     } finally {
       await session.endSession();
