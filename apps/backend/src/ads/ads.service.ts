@@ -30,11 +30,18 @@ export class AdsService {
     const now=new Date();
     const doc={ownerId:new Types.ObjectId(userId),title,description,creativeUrl,destinationUrl,objective,dailyBudget,totalBudget,currency,status:'pending_review',reviewReason:'',reviewedAt:null,reviewedBy:null,createdAt:now,updatedAt:now,submittedAt:now,spend:0,impressions:0,clicks:0};
     const result=await this.ads.insertOne(doc);
+    let walletCharged = false;
     try {
       await this.wallet.chargeAdvertisingBudget(userId,totalBudget,String(result.insertedId));
-      await this.ads.updateOne({_id:result.insertedId},{$set:{paymentStatus:'paid',paidAmount:totalBudget,paidAt:new Date(),updatedAt:new Date()}});
+      walletCharged = true;
+      const updated = await this.ads.updateOne({_id:result.insertedId},{$set:{paymentStatus:'paid',paidAmount:totalBudget,paidAt:new Date(),updatedAt:new Date()}});
+      if (!updated.matchedCount) throw new BadRequestException('Campaign was created but its payment state could not be saved');
       return {...doc,_id:result.insertedId,paymentStatus:'paid',paidAmount:totalBudget};
     } catch (error) {
+      if (walletCharged) {
+        try { await this.wallet.refundAdvertisingBudget(userId,String(result.insertedId),totalBudget); }
+        catch (refundError) { console.error('Critical: advertising payment rollback failed', refundError); }
+      }
       await this.ads.deleteOne({_id:result.insertedId});
       throw error;
     }
