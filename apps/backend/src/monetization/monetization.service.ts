@@ -80,6 +80,13 @@ export class MonetizationService {
                         branch: String(details.branch || '').trim().slice(0, 120)
                     } : { email: String(details.email).trim().toLowerCase() }
                 }], { session });
+                await this.transModel.create([{
+                    fromUserId: new Types.ObjectId(userId), toUserId: new Types.ObjectId(userId),
+                    amount, feeAmount: 0, netAmount: -amount, currency: wallet.currency || 'USD',
+                    type: 'withdrawal', status: 'pending', paymentProvider: 'internal',
+                    description: 'Creator earnings withdrawal reserved for Admin review',
+                    metadata: { payoutId: String(created._id), direction: 'debit', payoutMethod: method }
+                }], { session });
                 await this.connection.collection('monetization_audit_logs').insertOne({
                     entityType: 'payout', entityId: created._id, userId: new Types.ObjectId(userId),
                     action: 'requested', amount, createdAt: new Date()
@@ -136,6 +143,11 @@ export class MonetizationService {
                     await this.walletModel.updateOne({ userId: payout.userId }, { $inc: { cashBalance: payout.amount } }, { session });
                     payout.status = 'rejected';
                     payout.rejectionReason = reason.trim().slice(0, 1000);
+                    await this.transModel.updateOne(
+                        { 'metadata.payoutId': String(payout._id), type: 'withdrawal', status: 'pending' },
+                        { $set: { status: 'refunded', description: 'Withdrawal rejected; reserved creator earnings returned' } },
+                        { session }
+                    );
                 } else {
                     payout.status = action === 'approve' ? 'approved' : 'processed';
                     if (action === 'mark_processed') payout.processedAt = now;
@@ -148,6 +160,17 @@ export class MonetizationService {
                 }, { session });
                 result = payout.toObject();
             });
+            try {
+                const state = action === 'reject'
+                    ? 'rejected and the reserved amount was returned to your available earnings'
+                    : action === 'approve' ? 'approved for payout processing' : 'marked as processed';
+                await this.notificationsService.createNotification({
+                    userId: String(result.userId), type: 'creator_payout_' + result.status, category: 'monetization',
+                    title: 'Creator payout update',
+                    message: 'Your withdrawal request was ' + state + (action === 'reject' ? '. Reason: ' + reason.trim() : '.'),
+                    entityType: 'creator-payout', entityId: String(result._id), priority: 'high'
+                });
+            } catch (notificationError) { console.error('Creator payout review notification failed', notificationError); }
             return result;
         } finally { await session.endSession(); }
     }
