@@ -13,6 +13,7 @@ import { SendTipDto, BuyCoinsDto, WithdrawFundsDto } from './dto/monetization.dt
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { KycService } from '../kyc/kyc.service';
 import { KYCStatus } from '../kyc/schemas/kyc-profile.schema';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
 export class MonetizationService {
@@ -28,6 +29,7 @@ export class MonetizationService {
         @InjectModel(User.name) private userModel: Model<UserDocument>,
         private kycService: KycService,
         @InjectConnection() private readonly connection: Connection,
+        private readonly notificationsService: NotificationsService,
     ) { }
 
     async getStats(userId: string) {
@@ -84,6 +86,14 @@ export class MonetizationService {
                 }, { session });
                 payout = created;
             });
+            try {
+                await this.notificationsService.createNotification({
+                    userId, type: 'creator_payout_pending', category: 'monetization',
+                    title: 'Withdrawal request submitted',
+                    message: 'Your creator earnings withdrawal request is awaiting Admin review.',
+                    entityType: 'creator-payout', entityId: String(payout._id), priority: 'medium'
+                });
+            } catch (notificationError) { console.error('Creator payout notification failed', notificationError); }
             return payout;
         } finally { await session.endSession(); }
     }
