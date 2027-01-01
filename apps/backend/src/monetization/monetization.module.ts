@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { MonetizationController } from './monetization.controller';
+import { AdminMonetizationController } from './admin-monetization.controller';
 import { MonetizationService } from './monetization.service';
 import { MonetizationProfile, MonetizationProfileSchema } from './schemas/monetization-profile.schema';
 import { Wallet, WalletSchema } from './schemas/wallet.schema';
@@ -27,7 +28,7 @@ import { KycModule } from '../kyc/kyc.module';
             { name: User.name, schema: UserSchema },
         ]),
     ],
-    controllers: [MonetizationController],
+    controllers: [MonetizationController, AdminMonetizationController],
     providers: [MonetizationService],
     exports: [MonetizationService],
 })
