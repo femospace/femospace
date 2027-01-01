@@ -11,10 +11,13 @@ export class AdsController {
   private userId(req:any) { return String(req.user?.sub||req.user?.id||req.user?.userId||''); }
   @Post('campaigns') submit(@Req() req:any,@Body() body:any) { return this.ads.submit(this.userId(req),body); }
   @Get('campaigns/mine') mine(@Req() req:any) { return this.ads.mine(this.userId(req)); }
-  @UseGuards(RolesGuard)
-  @Roles('admin')
-  @Get('/admin/campaigns') adminList(@Query('status') status?:string) { return this.ads.listAdmin(status); }
-  @UseGuards(RolesGuard)
-  @Roles('admin')
-  @Post('/admin/campaigns/:id/review') review(@Req() req:any,@Param('id') id:string,@Body() body:any) { return this.ads.review(id,String(body?.action||''),String(body?.reason||''),req.user); }
+}
+
+@Controller('admin/ads')
+@UseGuards(JwtAuthGuard,RolesGuard)
+@Roles('admin')
+export class AdminAdsController {
+  constructor(private readonly ads:AdsService) {}
+  @Get('campaigns') adminList(@Query('status') status?:string) { return this.ads.listAdmin(status); }
+  @Post('campaigns/:id/review') review(@Req() req:any,@Param('id') id:string,@Body() body:any) { return this.ads.review(id,String(body?.action||''),String(body?.reason||''),req.user); }
 }
