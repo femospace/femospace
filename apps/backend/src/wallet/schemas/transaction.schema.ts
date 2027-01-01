@@ -2,7 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 
 export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'cancelled' | 'on-hold';
-export type TransactionType = 'deposit' | 'withdraw' | 'purchase' | 'escrow' | 'release' | 'refund' | 'subscription' | 'ai-credit';
+export type TransactionType = 'deposit' | 'withdraw' | 'purchase' | 'escrow' | 'release' | 'refund' | 'subscription' | 'ai-credit' | 'transfer' | 'advertising' | 'vip';
 export type PaymentMethod = 'paypal' | 'binance' | 'stripe' | 'skrill' | 'bank-transfer' | 'femo-wallet' | 'payoneer';
 
 @Schema({ timestamps: true })
@@ -14,7 +14,7 @@ export class Transaction extends Document {
     @Prop({
         type: String,
         required: true,
-        enum: ['deposit', 'withdraw', 'purchase', 'escrow', 'release', 'refund', 'subscription', 'ai-credit'],
+        enum: ['deposit', 'withdraw', 'purchase', 'escrow', 'release', 'refund', 'subscription', 'ai-credit', 'transfer', 'advertising', 'vip'],
     })
     // `deposit` is required for bank-transfer proof submissions and Admin review.
     type: TransactionType;
