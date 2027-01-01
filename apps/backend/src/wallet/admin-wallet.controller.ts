@@ -198,19 +198,31 @@ export class AdminWalletController {
   async transactionDetails(@Req() req: any, @Param('id') id: string) {
     await this.assertAdmin(req);
     if (!Types.ObjectId.isValid(id)) throw new BadRequestException('Invalid transaction id');
-    const tx: any = await this.transactions.findById(id).lean().exec();
-    if (!tx) throw new BadRequestException('Transaction not found');
+    let tx: any = await this.transactions.findById(id).lean().exec();
+    let recordSource = 'wallet';
+    if (!tx) {
+      const vip: any = await this.vipPurchases.findById(id).lean().exec();
+      if (!vip) throw new BadRequestException('Transaction not found');
+      recordSource = 'vip';
+      const reviewedAt = vip.approvedAt || vip.rejectedAt || null;
+      tx = {
+        ...vip, type: 'vip', status: vip.status === 'completed' ? 'completed' : vip.status === 'failed' || vip.status === 'refunded' ? 'failed' : 'pending',
+        method: vip.paymentMethod, referenceId: vip.transactionId || String(vip._id),
+        description: 'VIP subscription payment · ' + Number(vip.durationMonths || 1) + ' month(s)',
+        review: { decision: vip.status === 'completed' ? 'approve' : vip.status === 'failed' ? 'reject' : undefined, reviewedById: vip.reviewedById, reviewedByName: vip.reviewedByName, reviewedAt, reason: vip.reviewReason || '' },
+        metadata: { proofUrl: vip.proofUrl, paymentUrl: vip.paymentUrl || vip.proofUrl, proofFileUrl: vip.proofFileUrl, isIntroOffer: vip.isIntroOffer, accountIds: vip.accountIds, durationMonths: vip.durationMonths, expiresAt: vip.expiresAt, reviewReason: vip.reviewReason, reviewedByPosition: vip.reviewedByPosition, reviewedByRole: vip.reviewedByRole },
+      };
+    }
     const user: any = await this.users.findById(tx.userId).select('username femoId femoMail email profile.firstName profile.lastName profile.avatarUrl createdAt').lean();
-    const review = tx.metadata?.review || { reviewedById: tx.metadata?.reviewedById, reviewedByName: tx.metadata?.reviewedByName, reviewedAt: tx.metadata?.reviewedAt, decision: tx.metadata?.adminAdjustment ? 'admin adjustment' : tx.metadata?.adminTransfer ? 'admin transfer' : undefined, reason: tx.metadata?.reason };
+    const review = tx.review || tx.metadata?.review || { reviewedById: tx.metadata?.reviewedById, reviewedByName: tx.metadata?.reviewedByName, reviewedAt: tx.metadata?.reviewedAt, decision: tx.metadata?.adminAdjustment ? 'admin adjustment' : tx.metadata?.adminTransfer ? 'admin transfer' : undefined, reason: tx.metadata?.reason };
     let admin: any = null;
     if (review.reviewedById && Types.ObjectId.isValid(String(review.reviewedById))) admin = await this.staff.findById(review.reviewedById).select('firstName lastName role department serviceNumber').lean();
-    return { success: true, data: { ...tx, user, admin, timeline: [
-      { event: 'submitted', at: tx.createdAt, by: user ? [user.profile?.firstName,user.profile?.lastName].filter(Boolean).join(' ') || user.username : 'User' },
-      ...(review.reviewedAt ? [{ event: review.decision || tx.status, at: review.reviewedAt, by: review.reviewedByName || (admin ? [admin.firstName,admin.lastName].filter(Boolean).join(' ') : 'Admin'), reason: review.reason || '' }] : []),
-      ...(tx.metadata?.reviewCancellation?.cancelledAt ? [{ event: 'review cancelled', at: tx.metadata.reviewCancellation.cancelledAt, by: tx.metadata.reviewCancellation.cancelledByName || 'Admin', reason: tx.metadata.reviewCancellation.reason || '' }] : []),
-    ] } };
+    const timeline: any[] = [{ event: 'submitted', at: tx.createdAt, by: user ? [user.profile?.firstName,user.profile?.lastName].filter(Boolean).join(' ') || user.username : 'User' }];
+    if (review.reviewedAt) timeline.push({ event: review.decision || tx.status, at: review.reviewedAt, by: review.reviewedByName || (admin ? [admin.firstName,admin.lastName].filter(Boolean).join(' ') : 'Admin'), reason: review.reason || '' });
+    if (tx.metadata?.reviewCancellation?.cancelledAt) timeline.push({ event: 'review cancelled', at: tx.metadata.reviewCancellation.cancelledAt, by: tx.metadata.reviewCancellation.cancelledByName || 'Admin', reason: tx.metadata.reviewCancellation.reason || '' });
+    timeline.sort((a,b) => new Date(a.at || 0).getTime() - new Date(b.at || 0).getTime());
+    return { success: true, data: { ...tx, recordSource, user, admin, review, timeline } };
   }
-
   @Post('transactions/:id/undo-review')
   async undoTransactionReview(@Req() req: any, @Param('id') id: string, @Body() body: { reason: string }) {
     const admin = await this.assertAdmin(req);
