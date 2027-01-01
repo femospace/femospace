@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { MonetizationController } from './monetization.controller';
+import { AdminMonetizationController } from './admin-monetization.controller';
 import { MonetizationService } from './monetization.service';
 import { MonetizationProfile, MonetizationProfileSchema } from './schemas/monetization-profile.schema';
 import { Wallet, WalletSchema } from './schemas/wallet.schema';
@@ -11,10 +12,12 @@ import { SubscriptionTier, SubscriptionTierSchema, UserSubscription, UserSubscri
 import { AdImpression, AdImpressionSchema } from './schemas/ad-revenue.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { KycModule } from '../kyc/kyc.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
     imports: [
         KycModule,
+        NotificationsModule,
         MongooseModule.forFeature([
             { name: MonetizationProfile.name, schema: MonetizationProfileSchema },
             { name: Wallet.name, schema: WalletSchema },
@@ -27,7 +30,7 @@ import { KycModule } from '../kyc/kyc.module';
             { name: User.name, schema: UserSchema },
         ]),
     ],
-    controllers: [MonetizationController],
+    controllers: [MonetizationController, AdminMonetizationController],
     providers: [MonetizationService],
     exports: [MonetizationService],
 })
