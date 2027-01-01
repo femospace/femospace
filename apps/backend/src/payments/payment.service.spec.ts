@@ -5,6 +5,7 @@ describe('PaymentService safety checks', () => {
     const walletService = {
         creditVerifiedStripeDeposit: jest.fn(),
     } as any;
+    // Isolate the database settings lookup so tests never require a live MongoDB instance.
     const connection = { collection: jest.fn(() => ({ findOne: jest.fn().mockResolvedValue(null) })) } as any;
     const configService = {
         get: jest.fn(() => undefined),
