@@ -45,7 +45,7 @@ describe('PaymentService safety checks', () => {
             .rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
-    it('does not publish placeholder bank account details', () => {
+    it('does not publish placeholder bank account details', async () => {
         const details = await service.getBankDetails();
         expect(details.configured).toBe(false);
         expect(details.bankName).toBeNull();
