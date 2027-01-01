@@ -417,7 +417,7 @@ export class WalletService {
                 const docs = await this.transactionModel.create([
                     { userId: senderObjectId, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Transfer pending recipient acceptance · Femo ID ' + normalizedFemoId, metadata: { direction: 'sent', recipientFemoId: normalizedFemoId, recipientUserId: String(recipient._id), note: String(note || '').trim().slice(0, 200), acceptanceRequired: true }, status: 'pending' },
                     { userId: recipient._id, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Incoming transfer awaiting your acceptance', metadata: { direction: 'received', senderUserId: senderId, senderFemoId: sender?.femoId, senderName: 'Femo Space user', note: String(note || '').trim().slice(0, 200), acceptanceRequired: true }, status: 'pending' },
-                ] as any, { session }) as Transaction[];
+                ] as any, { session, ordered: true }) as Transaction[];
                 senderTx = docs[0]; recipientTx = docs[1];
             });
         } finally { await session.endSession(); }
