@@ -201,7 +201,7 @@ export class AdminWalletController {
     const tx: any = await this.transactions.findById(id).lean().exec();
     if (!tx) throw new BadRequestException('Transaction not found');
     const user: any = await this.users.findById(tx.userId).select('username femoId femoMail email profile.firstName profile.lastName profile.avatarUrl createdAt').lean();
-    const review = tx.metadata?.review || {};
+    const review = tx.metadata?.review || { reviewedById: tx.metadata?.reviewedById, reviewedByName: tx.metadata?.reviewedByName, reviewedAt: tx.metadata?.reviewedAt, decision: tx.metadata?.adminAdjustment ? 'admin adjustment' : tx.metadata?.adminTransfer ? 'admin transfer' : undefined, reason: tx.metadata?.reason };
     let admin: any = null;
     if (review.reviewedById && Types.ObjectId.isValid(String(review.reviewedById))) admin = await this.staff.findById(review.reviewedById).select('firstName lastName role department serviceNumber').lean();
     return { success: true, data: { ...tx, user, admin, timeline: [
@@ -376,7 +376,7 @@ export class AdminWalletController {
   async adjustWallet(@Req() req: any, @Param('userId') userId: string, @Body() body: { amount: number; direction: 'credit'|'debit'; reason: string }) {
     const admin = await this.assertAdmin(req);
     if (!Types.ObjectId.isValid(userId) || !Number.isFinite(body.amount) || body.amount <= 0 || body.amount > 1000000 || !['credit','debit'].includes(body.direction) || !body.reason?.trim()) throw new BadRequestException('Valid amount, direction and reason are required');
-    const adminName = [admin?.profile?.firstName, admin?.profile?.lastName].filter(Boolean).join(' ') || admin?.username || 'Admin';
+    const adminName = [admin?.firstName || admin?.profile?.firstName, admin?.lastName || admin?.profile?.lastName].filter(Boolean).join(' ') || admin?.username || 'Admin';
     const session = await this.connection.startSession();
     let result: any;
     try {
