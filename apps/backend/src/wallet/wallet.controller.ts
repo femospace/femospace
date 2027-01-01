@@ -58,6 +58,12 @@ export class WalletController {
         return await this.walletService.requestWithdrawal(req.user.userId, body.amount, body.method as any, body.details);
     }
 
+    @Post('transfer/respond')
+    async respondToTransfer(@Req() req: any, @Body() body: { referenceId: string; accept: boolean }) {
+        if (typeof body.accept !== 'boolean') throw new BadRequestException('Choose whether to accept or decline this transfer');
+        return await this.walletService.respondToTransfer(req.user.userId, String(body.referenceId || ''), body.accept);
+    }
+
     @Post('escrow/release')
     async manuallyReleaseEscrow(@Req() req: any, @Body() body: { orderId: string }) {
         await this.walletService.releaseEscrow(body.orderId, req.user.userId);
