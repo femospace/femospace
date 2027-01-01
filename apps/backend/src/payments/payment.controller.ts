@@ -1,6 +1,7 @@
-import { Controller, Get, Post, Body, Req, UseGuards, Param, Query, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Req, UseGuards, Param, Query, BadRequestException } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { SuperAdminGuard } from '../admin/super-admin.guard';
 
 @Controller('payments')
 export class PaymentController {
@@ -10,6 +11,13 @@ export class PaymentController {
     @UseGuards(JwtAuthGuard)
     async getBankDetails() {
         return this.paymentService.getBankDetails();
+    }
+
+    @Patch('bank-details')
+    @UseGuards(JwtAuthGuard, SuperAdminGuard)
+    async updateBankDetails(@Req() req: any, @Body() body: { bankName: string; accountName: string; accountNumber: string; branch?: string; swiftCode?: string; instructions?: string }) {
+        const adminId = String(req.user?.sub || req.user?.adminId || 'super-admin');
+        return this.paymentService.updateBankDetails(body, adminId);
     }
 
     @Get('methods')
