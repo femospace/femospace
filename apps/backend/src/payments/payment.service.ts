@@ -65,7 +65,7 @@ export class PaymentService {
         return { success: true, data: { ...value, updatedAt: now } };
     }
 
-    getSupportedMethods() {
+    async getSupportedMethods() {
         const bank = await this.getBankDetails();
         return [
             { id: 'stripe', name: 'Visa / Mastercard', icon: 'credit-card', enabled: !!this.stripeSecretKey, setupRequired: !this.stripeSecretKey },
