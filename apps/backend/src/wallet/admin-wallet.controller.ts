@@ -282,6 +282,24 @@ export class AdminWalletController {
             priority: 'high',
           });
         }
+        if (result?.type === 'deposit') {
+          const approved = body.decision === 'approve';
+          const amount = Number(result.amount || 0);
+          const currency = String(result.currency || 'USD');
+          const reason = String(body.reason || '').trim();
+          await this.notificationsService.createNotification({
+            userId: String(result.userId),
+            type: 'wallet_deposit_review',
+            category: 'monetization',
+            title: approved ? 'Wallet deposit approved' : 'Wallet deposit rejected',
+            message: approved
+              ? `Your wallet deposit of ${amount.toFixed(2)} ${currency} has been approved by Admin and added to your wallet balance.`
+              : `Your wallet deposit of ${amount.toFixed(2)} ${currency} was rejected by Admin.${reason ? ' Reason: ' + reason : ''} The transaction remains in your wallet history.`,
+            entityType: 'wallet-transaction',
+            entityId: String(result._id),
+            priority: 'high',
+          });
+        }
       } catch (notificationError) {
         console.error('Withdrawal review notification could not be created', notificationError);
       }
