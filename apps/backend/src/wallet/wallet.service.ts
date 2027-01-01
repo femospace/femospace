@@ -394,11 +394,12 @@ export class WalletService {
 
     async transferByFemoId(senderId: string, recipientFemoId: number, amount: number, note?: string): Promise<any> {
         if (!Types.ObjectId.isValid(senderId)) throw new BadRequestException('Invalid sender session');
-        if (!Number.isSafeInteger(recipientFemoId) || recipientFemoId < 1000000) throw new BadRequestException('Enter a valid Femo ID');
+        const normalizedFemoId = Number(String(recipientFemoId).trim());
+        if (!Number.isSafeInteger(normalizedFemoId) || normalizedFemoId < 1000000) throw new BadRequestException('Enter a valid Femo ID');
         if (!Number.isFinite(amount) || amount <= 0 || amount > 5000 || Math.round(amount * 100) !== amount * 100) throw new BadRequestException('Transfer amount must be between 0 and 5000 with up to 2 decimals');
         const senderObjectId = new Types.ObjectId(senderId);
-        const recipient = await this.userModel.findOne({ femoId: recipientFemoId, status: 'active' }).select('_id femoId username profile.firstName profile.lastName').lean();
-        if (!recipient) throw new NotFoundException('Active Femo Space user not found');
+        const recipient = await this.userModel.findOne({ femoId: normalizedFemoId, status: 'active' }).select('_id femoId username profile.firstName profile.lastName').lean();
+        if (!recipient) throw new NotFoundException('No active user was found for Femo ID ' + normalizedFemoId);
         if (String(recipient._id) === senderId) throw new BadRequestException('You cannot transfer money to your own account');
         const session = await this.connection.startSession();
         let senderTx: any = null;
@@ -407,31 +408,59 @@ export class WalletService {
             await session.withTransaction(async () => {
                 const senderWallet = await this.walletModel.findOneAndUpdate(
                     { userId: senderObjectId, status: 'active', availableBalance: { $gte: amount } },
-                    { $inc: { availableBalance: -amount, totalSpent: amount } },
+                    { $inc: { availableBalance: -amount, pendingBalance: amount } },
                     { new: true, session },
                 );
-                if (!senderWallet) throw new BadRequestException('Insufficient wallet balance or wallet unavailable');
-                await this.walletModel.findOneAndUpdate(
-                    { userId: recipient._id },
-                    { $inc: { availableBalance: amount, totalEarned: amount } },
-                    { new: true, upsert: true, setDefaultsOnInsert: true, session },
-                );
+                if (!senderWallet) throw new BadRequestException('Insufficient available Wallet balance or wallet unavailable');
                 const transferRef = 'femo-transfer:' + new Types.ObjectId().toString();
+                const sender = await this.userModel.findById(senderObjectId).select('femoId').session(session).lean();
                 const docs = await this.transactionModel.create([
-                    { userId: senderObjectId, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Money sent to Femo ID ' + recipientFemoId, metadata: { direction: 'sent', recipientFemoId, recipientUserId: String(recipient._id), note: String(note || '').trim().slice(0, 200) }, status: 'completed' },
-                    { userId: recipient._id, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Money received from Femo Space user', metadata: { direction: 'received', senderUserId: senderId, senderFemoId: (await this.userModel.findById(senderObjectId).select('femoId').session(session).lean())?.femoId, note: String(note || '').trim().slice(0, 200) }, status: 'completed' },
+                    { userId: senderObjectId, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Transfer pending recipient acceptance · Femo ID ' + normalizedFemoId, metadata: { direction: 'sent', recipientFemoId: normalizedFemoId, recipientUserId: String(recipient._id), note: String(note || '').trim().slice(0, 200), acceptanceRequired: true }, status: 'pending' },
+                    { userId: recipient._id, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Incoming transfer awaiting your acceptance', metadata: { direction: 'received', senderUserId: senderId, senderFemoId: sender?.femoId, senderName: 'Femo Space user', note: String(note || '').trim().slice(0, 200), acceptanceRequired: true }, status: 'pending' },
                 ] as any, { session }) as Transaction[];
-                senderTx = docs[0];
-                recipientTx = docs[1];
+                senderTx = docs[0]; recipientTx = docs[1];
             });
         } finally { await session.endSession(); }
-        for (const [uid, tx, title, message] of [
-            [senderId, senderTx, 'Money transfer sent', 'Your transfer of ' + amount.toFixed(2) + ' USD to Femo ID ' + recipientFemoId + ' was completed.'],
-            [String(recipient._id), recipientTx, 'Money received', 'You received ' + amount.toFixed(2) + ' USD from a Femo Space user.'],
+        try {
+            await this.notificationsService.createNotification({ userId: String(recipient._id), type: 'wallet_transaction', category: 'monetization', title: 'Incoming money transfer', message: 'You have an incoming transfer of ' + amount.toFixed(2) + ' USD. Open Payment to accept or decline it.', entityType: 'wallet-transaction', entityId: String(recipientTx._id), priority: 'high' });
+        } catch (e) { console.error('Transfer notification failed', e); }
+        return { success: true, status: 'pending', referenceId: senderTx?.referenceId, amount, currency: 'USD', recipient: { femoId: recipient.femoId, username: recipient.username, name: [recipient.profile?.firstName, recipient.profile?.lastName].filter(Boolean).join(' ') }, transaction: senderTx, message: 'Transfer reserved in Pending Balance and is waiting for recipient acceptance.' };
+    }
+
+    async respondToTransfer(userId: string, referenceId: string, accept: boolean): Promise<any> {
+        if (!Types.ObjectId.isValid(userId) || !referenceId || !referenceId.startsWith('femo-transfer:')) throw new BadRequestException('Invalid transfer reference');
+        const session = await this.connection.startSession();
+        let amount = 0; let senderId = ''; let senderTx: any = null; let recipientTx: any = null;
+        try {
+            await session.withTransaction(async () => {
+                const uid = new Types.ObjectId(userId);
+                recipientTx = await this.transactionModel.findOne({ userId: uid, type: 'transfer', referenceId, status: 'pending', 'metadata.direction': 'received' }).session(session);
+                if (!recipientTx) throw new NotFoundException('Pending incoming transfer not found');
+                amount = Number(recipientTx.amount);
+                senderId = String(recipientTx.metadata?.senderUserId || '');
+                if (!Types.ObjectId.isValid(senderId)) throw new BadRequestException('Transfer sender record is invalid');
+                senderTx = await this.transactionModel.findOne({ userId: new Types.ObjectId(senderId), type: 'transfer', referenceId, status: 'pending', 'metadata.direction': 'sent' }).session(session);
+                if (!senderTx) throw new BadRequestException('Matching sender transfer was not found');
+                const senderWallet = await this.walletModel.findOneAndUpdate(
+                    { userId: new Types.ObjectId(senderId), pendingBalance: { $gte: amount } },
+                    accept ? { $inc: { pendingBalance: -amount, totalSpent: amount } } : { $inc: { pendingBalance: -amount, availableBalance: amount } },
+                    { new: true, session },
+                );
+                if (!senderWallet) throw new BadRequestException('Sender Pending Balance is unavailable; transfer cannot be settled');
+                if (accept) {
+                    await this.walletModel.findOneAndUpdate({ userId: uid }, { $inc: { availableBalance: amount, totalEarned: amount } }, { new: true, upsert: true, setDefaultsOnInsert: true, session });
+                }
+                const newStatus = accept ? 'completed' : 'cancelled';
+                await this.transactionModel.updateMany({ userId: { $in: [uid, new Types.ObjectId(senderId)] }, type: 'transfer', referenceId, status: 'pending' }, { $set: { status: newStatus, description: accept ? 'Transfer accepted and settled' : 'Transfer declined; sender funds returned', 'metadata.acceptedAt': accept ? new Date() : null, 'metadata.declinedAt': accept ? null : new Date() } }, { session });
+            });
+        } finally { await session.endSession(); }
+        for (const [uid, title, message] of [
+            [senderId, accept ? 'Transfer accepted' : 'Transfer declined', accept ? 'Your transfer of ' + amount.toFixed(2) + ' USD was accepted and completed.' : 'Your transfer of ' + amount.toFixed(2) + ' USD was declined. Funds were returned to your available balance.'],
+            [userId, accept ? 'Money received' : 'Transfer declined', accept ? 'The transfer of ' + amount.toFixed(2) + ' USD has been added to your Wallet.' : 'You declined the incoming transfer.'],
         ] as any[]) {
-            if (tx) try { await this.notificationsService.createNotification({ userId: uid, type: 'wallet_transaction', category: 'monetization', title, message, entityType: 'wallet-transaction', entityId: String(tx._id), priority: 'medium' }); } catch (e) { console.error('Transfer notification failed', e); }
+            try { await this.notificationsService.createNotification({ userId: uid, type: 'wallet_transaction', category: 'monetization', title, message, entityType: 'wallet-transaction', entityId: String(recipientTx._id), priority: 'medium' }); } catch (e) { console.error('Transfer response notification failed', e); }
         }
-        return { success: true, referenceId: (senderTx as any)?.referenceId, amount, currency: 'USD', recipient: { femoId: recipient.femoId, username: recipient.username, name: [recipient.profile?.firstName, recipient.profile?.lastName].filter(Boolean).join(' ') }, transaction: senderTx };
+        return { success: true, status: accept ? 'completed' : 'cancelled', amount, referenceId };
     }
 
     async chargeAdvertisingBudget(userId: string, amount: number, campaignId: string): Promise<Transaction> {
