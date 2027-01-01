@@ -48,6 +48,11 @@ export class WalletController {
         );
     }
 
+    @Post('transfer')
+    async transfer(@Req() req: any, @Body() body: { recipientFemoId: number; amount: number; note?: string }) {
+        return await this.walletService.transferByFemoId(req.user.userId, Number(body.recipientFemoId), Number(body.amount), body.note);
+    }
+
     @Post('withdraw')
     async requestWithdrawal(@Req() req: any, @Body() body: { amount: number; method: string; details: any }) {
         return await this.walletService.requestWithdrawal(req.user.userId, body.amount, body.method as any, body.details);
