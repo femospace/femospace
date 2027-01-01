@@ -2,13 +2,14 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WalletService } from '../wallet/wallet.service';
 
 const COLLECTION = 'ad_campaigns';
 const STATUSES = ['pending_review','approved','rejected','paused','completed'];
 
 @Injectable()
 export class AdsService {
-  constructor(@InjectConnection() private readonly connection: Connection, private readonly notifications: NotificationsService) {}
+  constructor(@InjectConnection() private readonly connection: Connection, private readonly notifications: NotificationsService, private readonly wallet: WalletService) {}
   private get ads() { return this.connection.collection(COLLECTION); }
   private cleanText(value:any,max=160) { return String(value ?? '').trim().slice(0,max); }
 
@@ -29,7 +30,14 @@ export class AdsService {
     const now=new Date();
     const doc={ownerId:new Types.ObjectId(userId),title,description,creativeUrl,destinationUrl,objective,dailyBudget,totalBudget,currency,status:'pending_review',reviewReason:'',reviewedAt:null,reviewedBy:null,createdAt:now,updatedAt:now,submittedAt:now,spend:0,impressions:0,clicks:0};
     const result=await this.ads.insertOne(doc);
-    return {...doc,_id:result.insertedId};
+    try {
+      await this.wallet.chargeAdvertisingBudget(userId,totalBudget,String(result.insertedId));
+      await this.ads.updateOne({_id:result.insertedId},{$set:{paymentStatus:'paid',paidAmount:totalBudget,paidAt:new Date(),updatedAt:new Date()}});
+      return {...doc,_id:result.insertedId,paymentStatus:'paid',paidAmount:totalBudget};
+    } catch (error) {
+      await this.ads.deleteOne({_id:result.insertedId});
+      throw error;
+    }
   }
 
   async mine(userId:string) {
@@ -60,6 +68,10 @@ export class AdsService {
     const now=new Date();
     const staffId=admin?.sub||admin?.id||admin?.userId||null;
     const result:any=await this.ads.findOneAndUpdate({_id:current._id},{$set:{status:next,reviewReason:action==='reject'?reason.trim().slice(0,1000):'',reviewedAt:now,reviewedBy:staffId,updatedAt:now}},{returnDocument:'after'});
+    if (action === 'reject' && current.paymentStatus === 'paid' && Number(current.paidAmount) > 0) {
+      await this.wallet.refundAdvertisingBudget(ownerId, String(current._id), Number(current.paidAmount));
+      await this.ads.updateOne({_id:current._id},{$set:{paymentStatus:'refunded',refundedAt:new Date(),updatedAt:new Date()}});
+    }
     const ownerId=String(current.ownerId);
     await this.notifications.createNotification({userId:ownerId,type:'ad_campaign_'+next,category:'business',title:action==='approve'?'Ad campaign approved':action==='reject'?'Ad campaign rejected':action==='pause'?'Ad campaign paused':'Ad campaign resumed',message:action==='approve'?'Your campaign has been approved. It is eligible for delivery once ad placements are enabled.':action==='reject'?'Your campaign was not approved. Reason: '+reason.trim():action==='pause'?'Your campaign has been paused by FemoSpace moderation.':'Your campaign has been resumed.',entityType:'ad_campaign',entityId:id,priority:'high'});
     return result?.value||result;
