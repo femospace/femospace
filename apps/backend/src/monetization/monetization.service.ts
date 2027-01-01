@@ -150,7 +150,14 @@ export class MonetizationService {
                     );
                 } else {
                     payout.status = action === 'approve' ? 'approved' : 'processed';
-                    if (action === 'mark_processed') payout.processedAt = now;
+                    if (action === 'mark_processed') {
+                        payout.processedAt = now;
+                        await this.transModel.updateOne(
+                            { 'metadata.payoutId': String(payout._id), type: 'withdrawal', status: 'pending' },
+                            { $set: { status: 'completed', description: 'Creator earnings payout marked as processed by Admin' } },
+                            { session }
+                        );
+                    }
                 }
                 await payout.save({ session });
                 await this.connection.collection('monetization_audit_logs').insertOne({
