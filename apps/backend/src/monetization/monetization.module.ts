@@ -12,10 +12,12 @@ import { SubscriptionTier, SubscriptionTierSchema, UserSubscription, UserSubscri
 import { AdImpression, AdImpressionSchema } from './schemas/ad-revenue.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { KycModule } from '../kyc/kyc.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
     imports: [
         KycModule,
+        NotificationsModule,
         MongooseModule.forFeature([
             { name: MonetizationProfile.name, schema: MonetizationProfileSchema },
             { name: Wallet.name, schema: WalletSchema },
