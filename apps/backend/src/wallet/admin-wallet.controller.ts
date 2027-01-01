@@ -83,7 +83,7 @@ export class AdminWalletController {
     );
     const recentRows: any[] = Array.isArray(recent) ? recent : [];
     const recentIds = recentRows.map((tx: any) => tx.userId).filter((id: any) => Types.ObjectId.isValid(String(id)));
-    const recentUsers = recentIds.length ? await this.users.find({ _id: { $in: recentIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean() : [];
+    const recentUsers = recentIds.length ? await this.users.find({ _id: { $in: recentIds } }).select('username femoId femoMail email profile.firstName profile.lastName profile.avatarUrl').lean() : [];
     const usersById = new Map(recentUsers.map((user: any) => [String(user._id), user]));
     const recentWithUsers = recentRows.map((tx: any) => ({ ...tx, userId: usersById.get(String(tx.userId)) || tx.userId }));
     const warnings = results.flatMap((result, index) =>
@@ -155,7 +155,7 @@ export class AdminWalletController {
     const total = combined.length;
     const items = combined.slice((p - 1) * take, p * take);
     const userIds = items.map((tx: any) => tx.userId).filter((id: any) => Types.ObjectId.isValid(String(id)));
-    const relatedUsers = userIds.length ? await this.users.find({ _id: { $in: userIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean().exec() : [];
+    const relatedUsers = userIds.length ? await this.users.find({ _id: { $in: userIds } }).select('username femoId femoMail email profile.firstName profile.lastName profile.avatarUrl').lean().exec() : [];
     const usersById = new Map(relatedUsers.map((user: any) => [String(user._id), user]));
     const populatedItems = items.map((tx: any) => ({ ...tx, userId: usersById.get(String(tx.userId)) || tx.userId }));
     return { success: true, data: populatedItems, pagination: { page: p, limit: take, total, pages: Math.ceil(total / take) } };
@@ -179,7 +179,7 @@ export class AdminWalletController {
     const ownerIds = walletItems.map((wallet: any) => wallet.userId).filter(Boolean);
     const ownerObjectIds = ownerIds.filter((id: any) => Types.ObjectId.isValid(String(id))).map((id: any) => new Types.ObjectId(String(id)));
     const relatedUsers = ownerObjectIds.length
-      ? await this.users.find({ _id: { $in: ownerObjectIds } }).select('username femoId femoMail email profile.firstName profile.lastName').lean().exec()
+      ? await this.users.find({ _id: { $in: ownerObjectIds } }).select('username femoId femoMail email profile.firstName profile.lastName profile.avatarUrl').lean().exec()
       : [];
     const usersById = new Map(relatedUsers.map((user: any) => [String(user._id), user]));
     const items = walletItems.map((wallet: any) => ({
