@@ -36,6 +36,7 @@ import { AdminModule } from './admin/admin.module';
 import { VerificationModule } from './verification/verification.module';
 import { CreatorStudioModule } from './creator-studio/creator-studio.module';
 import { ContactSupportModule } from './contact-support/contact-support.module';
+import { AdsModule } from './ads/ads.module';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { ContactSupportModule } from './contact-support/contact-support.module';
     VerificationModule,
     CreatorStudioModule,
     ContactSupportModule,
+    AdsModule,
     AuthModule,
     LegalModule,
     FeedModule,
