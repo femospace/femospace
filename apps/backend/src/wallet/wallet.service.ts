@@ -399,8 +399,8 @@ export class WalletService {
         if (!recipient) throw new NotFoundException('Active Femo Space user not found');
         if (String(recipient._id) === senderId) throw new BadRequestException('You cannot transfer money to your own account');
         const session = await this.connection.startSession();
-        let senderTx: Transaction | null = null;
-        let recipientTx: Transaction | null = null;
+        let senderTx: any = null;
+        let recipientTx: any = null;
         try {
             await session.withTransaction(async () => {
                 const senderWallet = await this.walletModel.findOneAndUpdate(
