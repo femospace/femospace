@@ -411,7 +411,7 @@ export class WalletService {
                 if (!senderWallet) throw new BadRequestException('Insufficient wallet balance or wallet unavailable');
                 await this.walletModel.findOneAndUpdate(
                     { userId: recipient._id },
-                    { $inc: { availableBalance: amount, withdrawableBalance: amount, totalEarned: amount } },
+                    { $inc: { availableBalance: amount, totalEarned: amount } },
                     { new: true, upsert: true, setDefaultsOnInsert: true, session },
                 );
                 const transferRef = 'femo-transfer:' + new Types.ObjectId().toString();
