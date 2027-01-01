@@ -4,6 +4,7 @@ import { Connection, Model, Types } from 'mongoose';
 import { WalletAccount } from './schemas/wallet.schema';
 import { Transaction, TransactionType, PaymentMethod } from './schemas/transaction.schema';
 import { Escrow } from './schemas/escrow.schema';
+import { User } from '../users/schemas/user.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
@@ -12,6 +13,7 @@ export class WalletService {
         @InjectModel(WalletAccount.name) private walletModel: Model<WalletAccount>,
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
+        @InjectModel(User.name) private userModel: Model<User>,
         @InjectConnection() private readonly connection: Connection,
         private readonly notificationsService: NotificationsService,
     ) { }
@@ -386,6 +388,83 @@ export class WalletService {
         } finally {
             await session.endSession();
         }
+    }
+
+    async transferByFemoId(senderId: string, recipientFemoId: number, amount: number, note?: string): Promise<any> {
+        if (!Types.ObjectId.isValid(senderId)) throw new BadRequestException('Invalid sender session');
+        if (!Number.isSafeInteger(recipientFemoId) || recipientFemoId < 1000000) throw new BadRequestException('Enter a valid Femo ID');
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 5000 || Math.round(amount * 100) !== amount * 100) throw new BadRequestException('Transfer amount must be between 0 and 5000 with up to 2 decimals');
+        const senderObjectId = new Types.ObjectId(senderId);
+        const recipient = await this.userModel.findOne({ femoId: recipientFemoId, status: 'active' }).select('_id femoId username profile.firstName profile.lastName').lean();
+        if (!recipient) throw new NotFoundException('Active Femo Space user not found');
+        if (String(recipient._id) === senderId) throw new BadRequestException('You cannot transfer money to your own account');
+        const session = await this.connection.startSession();
+        let senderTx: Transaction | null = null;
+        let recipientTx: Transaction | null = null;
+        try {
+            await session.withTransaction(async () => {
+                const senderWallet = await this.walletModel.findOneAndUpdate(
+                    { userId: senderObjectId, status: 'active', availableBalance: { $gte: amount } },
+                    { $inc: { availableBalance: -amount, totalSpent: amount } },
+                    { new: true, session },
+                );
+                if (!senderWallet) throw new BadRequestException('Insufficient wallet balance or wallet unavailable');
+                await this.walletModel.findOneAndUpdate(
+                    { userId: recipient._id },
+                    { $inc: { availableBalance: amount, withdrawableBalance: amount, totalEarned: amount } },
+                    { new: true, upsert: true, setDefaultsOnInsert: true, session },
+                );
+                const transferRef = 'femo-transfer:' + new Types.ObjectId().toString();
+                const docs = await this.transactionModel.create([
+                    { userId: senderObjectId, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Money sent to Femo ID ' + recipientFemoId, metadata: { direction: 'sent', recipientFemoId, recipientUserId: String(recipient._id), note: String(note || '').trim().slice(0, 200) }, status: 'completed' },
+                    { userId: recipient._id, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Money received from Femo Space user', metadata: { direction: 'received', senderUserId: senderId, senderFemoId: (await this.userModel.findById(senderObjectId).select('femoId').session(session).lean())?.femoId, note: String(note || '').trim().slice(0, 200) }, status: 'completed' },
+                ], { session });
+                senderTx = docs[0];
+                recipientTx = docs[1];
+            });
+        } finally { await session.endSession(); }
+        for (const [uid, tx, title, message] of [
+            [senderId, senderTx, 'Money transfer sent', 'Your transfer of ' + amount.toFixed(2) + ' USD to Femo ID ' + recipientFemoId + ' was completed.'],
+            [String(recipient._id), recipientTx, 'Money received', 'You received ' + amount.toFixed(2) + ' USD from a Femo Space user.'],
+        ] as any[]) {
+            if (tx) try { await this.notificationsService.createNotification({ userId: uid, type: 'wallet_transaction', category: 'monetization', title, message, entityType: 'wallet-transaction', entityId: String(tx._id), priority: 'medium' }); } catch (e) { console.error('Transfer notification failed', e); }
+        }
+        return { success: true, referenceId: senderTx?.referenceId, amount, currency: 'USD', recipient: { femoId: recipient.femoId, username: recipient.username, name: [recipient.profile?.firstName, recipient.profile?.lastName].filter(Boolean).join(' ') }, transaction: senderTx };
+    }
+
+    async chargeAdvertisingBudget(userId: string, amount: number, campaignId: string): Promise<Transaction> {
+        if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(campaignId) || !Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Invalid advertising payment');
+        const session = await this.connection.startSession();
+        let tx: Transaction | null = null;
+        try {
+            await session.withTransaction(async () => {
+                const uid = new Types.ObjectId(userId);
+                const wallet = await this.walletModel.findOneAndUpdate({ userId: uid, status: 'active', availableBalance: { $gte: amount } }, { $inc: { availableBalance: -amount, totalSpent: amount } }, { new: true, session });
+                if (!wallet) throw new BadRequestException('Insufficient wallet balance for advertising budget');
+                const existing = await this.transactionModel.findOne({ referenceId: 'ad-campaign:' + campaignId, type: 'advertising' }).session(session);
+                if (existing) throw new BadRequestException('This campaign has already been paid');
+                const [created] = await this.transactionModel.create([{ userId: uid, type: 'advertising', amount, method: 'femo-wallet', referenceId: 'ad-campaign:' + campaignId, description: 'Advertising campaign budget payment', metadata: { campaignId, paymentStatus: 'paid', reservedBudget: amount }, status: 'completed' }], { session });
+                tx = created;
+            });
+        } finally { await session.endSession(); }
+        if (!tx) throw new BadRequestException('Advertising payment could not be recorded');
+        return tx;
+    }
+
+    async refundAdvertisingBudget(userId: string, campaignId: string, amount: number): Promise<void> {
+        if (!Types.ObjectId.isValid(userId) || !Types.ObjectId.isValid(campaignId) || !Number.isFinite(amount) || amount <= 0) throw new BadRequestException('Invalid advertising refund');
+        const session = await this.connection.startSession();
+        try {
+            await session.withTransaction(async () => {
+                const original = await this.transactionModel.findOne({ userId: new Types.ObjectId(userId), type: 'advertising', referenceId: 'ad-campaign:' + campaignId }).session(session);
+                if (!original) throw new NotFoundException('Original advertising payment not found');
+                const alreadyRefunded = await this.transactionModel.findOne({ userId: new Types.ObjectId(userId), type: 'refund', referenceId: 'ad-refund:' + campaignId }).session(session);
+                if (alreadyRefunded) return;
+                if (amount > original.amount) throw new BadRequestException('Refund exceeds the original advertising payment');
+                await this.walletModel.findOneAndUpdate({ userId: new Types.ObjectId(userId) }, { $inc: { availableBalance: amount, totalSpent: -amount } }, { new: true, session });
+                await this.transactionModel.create([{ userId: new Types.ObjectId(userId), type: 'refund', amount, method: 'femo-wallet', referenceId: 'ad-refund:' + campaignId, description: 'Advertising campaign payment refund', metadata: { campaignId, originalReferenceId: original.referenceId, reason: 'Campaign rejected' }, status: 'completed' }], { session });
+            });
+        } finally { await session.endSession(); }
     }
 
     async getTransactions(userId: string): Promise<Transaction[]> {
