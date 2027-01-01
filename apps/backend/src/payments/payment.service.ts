@@ -1,5 +1,7 @@
 import { Injectable, InternalServerErrorException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection } from 'mongoose';
 import { WalletService } from '../wallet/wallet.service';
 import Stripe from 'stripe';
 
@@ -12,7 +14,8 @@ export class PaymentService {
 
     constructor(
         private readonly walletService: WalletService,
-        private readonly configService: ConfigService
+        private readonly configService: ConfigService,
+        @InjectConnection() private readonly connection: Connection
     ) {
         this.stripePublicKey = this.configService.get<string>('STRIPE_PUBLISHABLE_KEY') || '';
         this.stripeSecretKey = this.configService.get<string>('STRIPE_SECRET_KEY') || '';
@@ -20,16 +23,50 @@ export class PaymentService {
         this.stripe = this.stripeSecretKey ? new Stripe(this.stripeSecretKey, { apiVersion: '2025-02-24-preview' as any }) : null;
     }
 
-    getBankDetails() {
-        const bankName = this.configService.get<string>('FEMO_BANK_NAME') || '';
-        const accountName = this.configService.get<string>('FEMO_BANK_ACCOUNT_NAME') || '';
-        const accountNumber = this.configService.get<string>('FEMO_BANK_ACCOUNT_NUMBER') || '';
+    async getBankDetails() {
+        const stored = await this.connection.collection('app_settings').findOne({ key: 'payment_bank_details' });
+        const bank = stored?.value || {};
+        const bankName = String(bank.bankName || this.configService.get<string>('FEMO_BANK_NAME') || '');
+        const accountName = String(bank.accountName || this.configService.get<string>('FEMO_BANK_ACCOUNT_NAME') || '');
+        const accountNumber = String(bank.accountNumber || this.configService.get<string>('FEMO_BANK_ACCOUNT_NUMBER') || '');
         const configured = !!(bankName && accountName && accountNumber);
-        return { configured, bankName: configured ? bankName : null, accountName: configured ? accountName : null, accountNumber: configured ? accountNumber : null, branch: this.configService.get<string>('FEMO_BANK_BRANCH') || null, swiftCode: this.configService.get<string>('FEMO_BANK_SWIFT') || null, instructions: configured ? 'Include your Femo ID or transaction reference when making the transfer.' : 'Bank transfer details are awaiting secure configuration.' };
+        return {
+            configured,
+            bankName: configured ? bankName : null,
+            accountName: configured ? accountName : null,
+            accountNumber: configured ? accountNumber : null,
+            branch: bank.branch || this.configService.get<string>('FEMO_BANK_BRANCH') || null,
+            swiftCode: bank.swiftCode || this.configService.get<string>('FEMO_BANK_SWIFT') || null,
+            instructions: bank.instructions || (configured ? 'Include your Femo ID or transaction reference when making the transfer.' : 'Bank transfer details are awaiting secure configuration.'),
+            updatedAt: stored?.updatedAt || null,
+        };
+    }
+
+    async updateBankDetails(input: { bankName: string; accountName: string; accountNumber: string; branch?: string; swiftCode?: string; instructions?: string }, adminId: string) {
+        const bankName = String(input.bankName || '').trim();
+        const accountName = String(input.accountName || '').trim();
+        const accountNumber = String(input.accountNumber || '').trim();
+        if (!bankName || !accountName || !accountNumber) throw new BadRequestException('Bank name, account name and account number are required.');
+        if ([bankName, accountName, accountNumber, input.branch || '', input.swiftCode || '', input.instructions || ''].some(value => String(value).length > 500)) {
+            throw new BadRequestException('Bank details fields must be 500 characters or fewer.');
+        }
+        const now = new Date();
+        const value = {
+            bankName, accountName, accountNumber,
+            branch: String(input.branch || '').trim(),
+            swiftCode: String(input.swiftCode || '').trim(),
+            instructions: String(input.instructions || '').trim(),
+        };
+        await this.connection.collection('app_settings').updateOne(
+            { key: 'payment_bank_details' },
+            { $set: { value, updatedAt: now, updatedBy: adminId }, $setOnInsert: { key: 'payment_bank_details', createdAt: now } },
+            { upsert: true },
+        );
+        return { success: true, data: { ...value, updatedAt: now } };
     }
 
     getSupportedMethods() {
-        const bank = this.getBankDetails();
+        const bank = await this.getBankDetails();
         return [
             { id: 'stripe', name: 'Visa / Mastercard', icon: 'credit-card', enabled: !!this.stripeSecretKey, setupRequired: !this.stripeSecretKey },
             { id: 'paypal', name: 'PayPal', icon: 'paypal', enabled: false, setupRequired: true },
