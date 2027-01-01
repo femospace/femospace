@@ -74,7 +74,7 @@ export class MonetizationService {
                     methodDetails: method === 'bank' ? {
                         bankName: String(details.bankName).trim().slice(0, 120),
                         accountName: String(details.accountName).trim().slice(0, 120),
-                        accountNumber: String(details.accountNumber).trim().slice(-4),
+                        accountNumber: String(details.accountNumber).trim().slice(0, 40),
                         branch: String(details.branch || '').trim().slice(0, 120)
                     } : { email: String(details.email).trim().toLowerCase() }
                 }], { session });
@@ -118,8 +118,9 @@ export class MonetizationService {
         let result: any;
         try {
             await session.withTransaction(async () => {
-                const payout = await this.payoutModel.findOne({ _id: new Types.ObjectId(payoutId), status: 'pending' }).session(session);
-                if (!payout) throw new NotFoundException('Pending payout not found or already reviewed');
+                const expectedStatus = action === 'mark_processed' ? 'approved' : 'pending';
+                const payout = await this.payoutModel.findOne({ _id: new Types.ObjectId(payoutId), status: expectedStatus }).session(session);
+                if (!payout) throw new NotFoundException('Payout not found, or it is not in the status required for this action');
                 const now = new Date();
                 if (action === 'reject') {
                     await this.walletModel.updateOne({ userId: payout.userId }, { $inc: { cashBalance: payout.amount } }, { session });
