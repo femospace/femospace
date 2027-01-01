@@ -45,6 +45,7 @@ describe('PaymentService safety checks', () => {
             .rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
+    // Bank details are loaded from the configured database settings.
     it('does not publish placeholder bank account details', async () => {
         const details = await service.getBankDetails();
         expect(details.configured).toBe(false);
