@@ -429,7 +429,7 @@ export class WalletService {
         ] as any[]) {
             if (tx) try { await this.notificationsService.createNotification({ userId: uid, type: 'wallet_transaction', category: 'monetization', title, message, entityType: 'wallet-transaction', entityId: String(tx._id), priority: 'medium' }); } catch (e) { console.error('Transfer notification failed', e); }
         }
-        return { success: true, referenceId: senderTx?.referenceId, amount, currency: 'USD', recipient: { femoId: recipient.femoId, username: recipient.username, name: [recipient.profile?.firstName, recipient.profile?.lastName].filter(Boolean).join(' ') }, transaction: senderTx };
+        return { success: true, referenceId: (senderTx as any)?.referenceId, amount, currency: 'USD', recipient: { femoId: recipient.femoId, username: recipient.username, name: [recipient.profile?.firstName, recipient.profile?.lastName].filter(Boolean).join(' ') }, transaction: senderTx };
     }
 
     async chargeAdvertisingBudget(userId: string, amount: number, campaignId: string): Promise<Transaction> {
