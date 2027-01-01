@@ -5,6 +5,7 @@ describe('PaymentService safety checks', () => {
     const walletService = {
         creditVerifiedStripeDeposit: jest.fn(),
     } as any;
+    const connection = { collection: jest.fn(() => ({ findOne: jest.fn().mockResolvedValue(null) })) } as any;
     const configService = {
         get: jest.fn(() => undefined),
     } as any;
@@ -12,7 +13,7 @@ describe('PaymentService safety checks', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
-        service = new PaymentService(walletService, configService, {} as any);
+        service = new PaymentService(walletService, configService, connection);
     });
 
     it('does not return fake PayPal orders', async () => {
@@ -40,7 +41,7 @@ describe('PaymentService safety checks', () => {
     it('does not create Stripe checkout sessions without webhook verification', async () => {
         const configured = new PaymentService(walletService, {
             get: (key: string) => key === 'STRIPE_SECRET_KEY' ? 'sk_test_placeholder' : key === 'FRONTEND_URL' ? 'https://femospace.space' : undefined,
-        } as any, {} as any);
+        } as any, connection);
         await expect(configured.createStripeSession('user-id', 10))
             .rejects.toBeInstanceOf(ServiceUnavailableException);
     });
