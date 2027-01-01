@@ -13,10 +13,11 @@ describe('MonetizationService safety controls', () => {
     const adModel: any = {};
     const userModel: any = { findById: jest.fn() };
     const kycService: any = { getProfile: jest.fn() };
-    const connection: any = {};
+    const connection: any = { startSession: jest.fn() };
+    const notificationsService: any = { createNotification: jest.fn() };
     const service = new MonetizationService(
         profileModel, walletModel, transModel, payoutModel, giftModel,
-        tierModel, subModel, adModel, userModel, kycService, connection,
+        tierModel, subModel, adModel, userModel, kycService, connection, notificationsService,
     );
 
     it('does not mint coins without verified payment', async () => {
@@ -34,9 +35,9 @@ describe('MonetizationService safety controls', () => {
             .rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
-    it('does not accept withdrawal requests without a payout workflow', async () => {
-        await expect(service.withdraw('user-id', { amount: 50, method: 'bank' } as any))
-            .rejects.toBeInstanceOf(ServiceUnavailableException);
+    it('rejects malformed withdrawal requests before touching the ledger', async () => {
+        await expect(service.withdraw('not-an-object-id', { amount: 50, method: 'bank' } as any))
+            .rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('requires approved KYC before monetization can be enabled', async () => {
