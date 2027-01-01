@@ -230,7 +230,7 @@ export class AdminWalletController {
           const reserved = await this.wallets.updateOne({ userId: ownerId, availableBalance: { $gte: Number(tx.amount) }, withdrawableBalance: { $gte: Number(tx.amount) } }, { $inc: { availableBalance: -Number(tx.amount), withdrawableBalance: -Number(tx.amount), pendingBalance: Number(tx.amount) } }, { session });
           if (!reserved.modifiedCount) throw new BadRequestException('Returned withdrawal funds are no longer available; rejection cannot safely be reversed.');
         }
-        result = await this.transactions.findOneAndUpdate({ _id: id, status: tx.status }, { $set: { status: 'pending', metadata: { ...(tx.metadata || {}), review: null, reviewCancellation: { reason: body.reason.trim().slice(0,500), cancelledById: String(admin?._id), cancelledByName: adminName, cancelledAt: new Date(), previousStatus: tx.status } } }, { new: true, session });
+        result = await this.transactions.findOneAndUpdate({ _id: id, status: tx.status }, { $set: { status: 'pending', metadata: { ...(tx.metadata || {}), review: null, reviewCancellation: { reason: body.reason.trim().slice(0,500), cancelledById: String(admin?._id), cancelledByName: adminName, cancelledAt: new Date(), previousStatus: tx.status } } } }, { new: true, session });
         if (!result) throw new BadRequestException('Transaction review state changed; refresh and try again');
       });
       try { await this.notificationsService.createNotification({ userId: String(result.userId), type: 'wallet_transaction_review_cancelled', category: 'monetization', title: 'Wallet transaction review cancelled', message: 'Admin cancelled the previous review. The transaction is pending review again. Reason: ' + body.reason.trim(), entityType: 'wallet-transaction', entityId: String(result._id), priority: 'high' }); } catch (e) { console.error('Review cancellation notification failed', e); }
@@ -241,8 +241,8 @@ export class AdminWalletController {
   @Post('transfer')
   async transferToFemoId(@Req() req: any, @Body() body: { femoId: string | number; amount: number; reason: string }) {
     const admin = await this.assertAdmin(req); const femoId = String(body?.femoId ?? '').trim(); const amount = Number(body?.amount); const reason = String(body?.reason ?? '').trim();
-    if (!femoId || !Number.isFinite(amount) || amount <= 0 || amount > 1000000 || !reason) throw new BadRequestException('Femo ID, valid amount and reason are required');
-    const user: any = await this.users.findOne({ femoId: Number.isFinite(Number(femoId)) ? Number(femoId) : femoId }).select('_id username femoId').lean();
+    if (!/^\\d+$/.test(femoId) || !Number.isFinite(amount) || amount <= 0 || amount > 1000000 || !reason) throw new BadRequestException('A numeric Femo ID, valid amount and reason are required');
+    const user: any = await this.users.findOne({ femoId: Number(femoId) }).select('_id username femoId').lean();
     if (!user) throw new BadRequestException('No user was found with that Femo ID');
     const adminName = [admin?.firstName, admin?.lastName].filter(Boolean).join(' ') || 'Admin'; const session = await this.connection.startSession(); let result: any;
     try { await session.withTransaction(async () => {
