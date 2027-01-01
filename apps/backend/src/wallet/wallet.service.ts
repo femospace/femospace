@@ -5,6 +5,7 @@ import { WalletAccount } from './schemas/wallet.schema';
 import { Transaction, TransactionType, PaymentMethod } from './schemas/transaction.schema';
 import { Escrow } from './schemas/escrow.schema';
 import { User } from '../users/schemas/user.schema';
+import { VipPurchase } from '../users/schemas/vip-purchase.schema';
 import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
@@ -14,6 +15,7 @@ export class WalletService {
         @InjectModel(Transaction.name) private transactionModel: Model<Transaction>,
         @InjectModel(Escrow.name) private escrowModel: Model<Escrow>,
         @InjectModel(User.name) private userModel: Model<User>,
+        @InjectModel(VipPurchase.name) private vipPurchaseModel: Model<VipPurchase>,
         @InjectConnection() private readonly connection: Connection,
         private readonly notificationsService: NotificationsService,
     ) { }
@@ -467,9 +469,44 @@ export class WalletService {
         } finally { await session.endSession(); }
     }
 
-    async getTransactions(userId: string): Promise<Transaction[]> {
+    async getTransactions(userId: string): Promise<any[]> {
         const id = Types.ObjectId.isValid(userId) ? new Types.ObjectId(userId) : userId;
-        return await this.transactionModel.find({ userId: id }).sort({ createdAt: -1 });
+        const [walletRows, vipRows] = await Promise.all([
+            this.transactionModel.find({ userId: id }).sort({ createdAt: -1 }).lean().exec(),
+            this.vipPurchaseModel.find({ userId: id }).sort({ createdAt: -1 }).lean().exec(),
+        ]);
+        const vipTransactions = vipRows.map((purchase: any) => ({
+            _id: purchase._id,
+            userId: purchase.userId,
+            type: 'vip',
+            amount: Number(purchase.amount || 0),
+            currency: 'USD',
+            status: purchase.status === 'completed' ? 'completed' : purchase.status === 'failed' ? 'failed' : purchase.status === 'refunded' ? 'refunded' : 'pending',
+            method: purchase.paymentMethod,
+            externalTransactionId: undefined,
+            referenceId: purchase.transactionId || 'vip-purchase:' + String(purchase._id),
+            description: 'VIP subscription payment · ' + Number(purchase.durationMonths || 1) + ' month(s)',
+            metadata: {
+                vipPurchaseId: String(purchase._id),
+                accountIds: purchase.accountIds || ['profile'],
+                isIntroOffer: Boolean(purchase.isIntroOffer),
+                proofUrl: purchase.proofUrl,
+                paymentUrl: purchase.paymentUrl || purchase.proofUrl,
+                proofFileUrl: purchase.proofFileUrl,
+                reviewReason: purchase.reviewReason,
+                approvedAt: purchase.approvedAt,
+                rejectedAt: purchase.rejectedAt,
+                expiresAt: purchase.expiresAt,
+                reviewedByName: purchase.reviewedByName,
+                reviewedByPosition: purchase.reviewedByPosition,
+                reviewedByRole: purchase.reviewedByRole,
+            },
+            createdAt: purchase.createdAt,
+            updatedAt: purchase.updatedAt,
+        }));
+        return [...walletRows, ...vipTransactions].sort((a: any, b: any) =>
+            new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
     }
 
     async getWalletStats(userId: string): Promise<WalletAccount> {
