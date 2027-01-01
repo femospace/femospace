@@ -418,7 +418,7 @@ export class WalletService {
                 const docs = await this.transactionModel.create([
                     { userId: senderObjectId, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Money sent to Femo ID ' + recipientFemoId, metadata: { direction: 'sent', recipientFemoId, recipientUserId: String(recipient._id), note: String(note || '').trim().slice(0, 200) }, status: 'completed' },
                     { userId: recipient._id, type: 'transfer', amount, method: 'femo-wallet', referenceId: transferRef, description: 'Money received from Femo Space user', metadata: { direction: 'received', senderUserId: senderId, senderFemoId: (await this.userModel.findById(senderObjectId).select('femoId').session(session).lean())?.femoId, note: String(note || '').trim().slice(0, 200) }, status: 'completed' },
-                ], { session });
+                ] as any, { session }) as Transaction[];
                 senderTx = docs[0];
                 recipientTx = docs[1];
             });
@@ -443,7 +443,7 @@ export class WalletService {
                 if (!wallet) throw new BadRequestException('Insufficient wallet balance for advertising budget');
                 const existing = await this.transactionModel.findOne({ referenceId: 'ad-campaign:' + campaignId, type: 'advertising' }).session(session);
                 if (existing) throw new BadRequestException('This campaign has already been paid');
-                const [created] = await this.transactionModel.create([{ userId: uid, type: 'advertising', amount, method: 'femo-wallet', referenceId: 'ad-campaign:' + campaignId, description: 'Advertising campaign budget payment', metadata: { campaignId, paymentStatus: 'paid', reservedBudget: amount }, status: 'completed' }], { session });
+                const [created] = await this.transactionModel.create([{ userId: uid, type: 'advertising', amount, method: 'femo-wallet', referenceId: 'ad-campaign:' + campaignId, description: 'Advertising campaign budget payment', metadata: { campaignId, paymentStatus: 'paid', reservedBudget: amount }, status: 'completed' }] as any, { session }) as Transaction[];
                 tx = created;
             });
         } finally { await session.endSession(); }
