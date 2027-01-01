@@ -63,9 +63,13 @@ export class StorageController {
         while (apiUrl.endsWith('/')) apiUrl = apiUrl.slice(0, -1);
         const proofUrl = `${apiUrl}/upload/payment-proof/${accessToken}`;
         return {
+            // Return the token separately as a stable fallback for clients that
+            // receive the response through an envelope or proxy that drops URL fields.
             url: proofUrl,
             proofUrl,
             fileUrl: proofUrl,
+            path: `/upload/payment-proof/${accessToken}`,
+            accessToken,
             proofId: String(proof._id),
             originalName: proof.originalName,
             mimetype: proof.mimeType,
