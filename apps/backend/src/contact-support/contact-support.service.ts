@@ -4,14 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { Model, Types } from 'mongoose';
 import { randomBytes } from 'crypto';
 import { ContactSupportRequest, ContactSupportRequestDocument } from './contact-support.schema';
-import { User, UserDocument } from '../users/schemas/user.schema';
 import { CONTACT_SUPPORT_CATEGORIES, isValidContactSupportCategory, countContactSupportWords } from './contact-support.categories';
 
 @Injectable()
 export class ContactSupportService {
   constructor(
     @InjectModel(ContactSupportRequest.name) private readonly requests: Model<ContactSupportRequestDocument>,
-    @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly config: ConfigService,
   ) {}
 
