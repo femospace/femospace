@@ -4,12 +4,14 @@ import { ConfigService } from '@nestjs/config';
 import { Model, Types } from 'mongoose';
 import { randomBytes } from 'crypto';
 import { ContactSupportRequest, ContactSupportRequestDocument } from './contact-support.schema';
+import { User, UserDocument } from '../users/schemas/user.schema';
 import { CONTACT_SUPPORT_CATEGORIES, isValidContactSupportCategory, countContactSupportWords } from './contact-support.categories';
 
 @Injectable()
 export class ContactSupportService {
   constructor(
     @InjectModel(ContactSupportRequest.name) private readonly requests: Model<ContactSupportRequestDocument>,
+    @InjectModel(User.name) private readonly users: Model<UserDocument>,
     private readonly config: ConfigService,
   ) {}
 
@@ -57,11 +59,11 @@ export class ContactSupportService {
   async list(status?: string) {
     const filter: any = {};
     if (status && ['new','accepted','in_progress','answered','resolved'].includes(status)) filter.status = status;
-    return this.requests.find(filter).sort({ createdAt: -1 }).limit(500).lean().exec();
+    return this.requests.find(filter).populate({ path: 'userId', select: 'username email femoMail femoId profile.firstName profile.lastName profile.avatarUrl' }).sort({ createdAt: -1 }).limit(500).lean().exec();
   }
 
   async get(id: string) {
-    const row = await this.requests.findOne({ $or: [{ _id: Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : null }, { referenceId: id }] }).lean().exec();
+    const row = await this.requests.findOne({ $or: [{ _id: Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : null }, { referenceId: id }] }).populate({ path: 'userId', select: 'username email femoMail femoId profile.firstName profile.lastName profile.avatarUrl' }).lean().exec();
     if (!row) throw new NotFoundException('Support request not found');
     return row;
   }
